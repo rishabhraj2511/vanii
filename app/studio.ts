@@ -1,0 +1,172 @@
+export const basePrefs = {
+  name: "",
+  speaker: "en",
+  listener: "hi",
+  sign: "ISL",
+  mode: "Speech",
+  captions: true,
+  large: false,
+  contrast: false,
+  voice: false,
+  original: true,
+  speed: "1",
+  exportText: false,
+};
+export type Prefs = typeof basePrefs;
+export type Session = {
+  room: string;
+  id: string;
+  secret: string;
+  host: boolean;
+  title: string;
+  name: string;
+  cursor: number;
+};
+export type Member = { id: string; name: string; hand: number };
+export type Message = {
+  id: number;
+  name: string;
+  sender: string;
+  kind: string;
+  text: string;
+  translated: string;
+  lang: string;
+  time: number;
+  exportable: boolean;
+};
+export const languages: Record<string, string> = {
+  en: "English",
+  hi: "Hindi",
+  bn: "Bengali",
+  mr: "Marathi",
+  ta: "Tamil",
+  te: "Telugu",
+  ur: "Urdu",
+  gu: "Gujarati",
+  kn: "Kannada",
+  ml: "Malayalam",
+  pa: "Punjabi",
+  ar: "Arabic",
+  fr: "French",
+  de: "German",
+  es: "Spanish",
+  ja: "Japanese",
+  pt: "Portuguese",
+  zh: "Mandarin Chinese",
+};
+export const phrases = [
+  ["Hello", "नमस्ते", "hello"],
+  ["Thank you", "धन्यवाद", "thanks"],
+  ["Please", "कृपया", "please"],
+  ["Yes", "हाँ", "yes"],
+  ["No", "नहीं", "no"],
+  ["Sorry", "माफ़ कीजिए", "sorry"],
+  ["Welcome", "स्वागत है", "welcome"],
+  ["Goodbye", "अलविदा", "goodbye"],
+  ["Please repeat", "कृपया दोहराएँ"],
+  ["Please slow down", "कृपया धीरे बोलें"],
+  ["Can you hear me?", "क्या आप मुझे सुन सकते हैं?"],
+  ["I have a question", "मेरा एक सवाल है"],
+  ["Good morning", "सुप्रभात"],
+  ["See you soon", "फिर मिलेंगे"],
+  ["I understand", "मैं समझ गया"],
+  ["Please type that", "कृपया इसे लिखें"],
+];
+export function readLocal<T>(key: string, fallback: T): T {
+  try {
+    return (
+      JSON.parse(localStorage.getItem("vanii." + key) || "null") ?? fallback
+    );
+  } catch {
+    return fallback;
+  }
+}
+export function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem("vanii." + key, JSON.stringify(value));
+  } catch {}
+}
+export async function api(data: Record<string, unknown>) {
+  const r = await fetch("/api/studio", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!r.headers.get("content-type")?.includes("json"))
+    throw Error("Meeting service is unavailable. Please retry.");
+  const v: any = await r.json();
+  if (!r.ok)
+    throw Object.assign(Error(v.error || "Request failed."), {
+      status: r.status,
+    });
+  return v;
+}
+export const normalize = (s: string) =>
+  s
+    .toLowerCase()
+    .trim()
+    .replace(/[.,!?।]/g, "");
+interface LocalTranslator {
+  translate: (s: string) => Promise<string>;
+}
+const models = new Map<string, LocalTranslator>();
+export async function enableTranslation(source: string, target: string) {
+  if (source === target) return "Speaking and listening languages match.";
+  const T = (window as any).Translator;
+  if (!T)
+    return "Built-in translation is unavailable here. Hindi–English quick phrases still work.";
+  const opts = { sourceLanguage: source, targetLanguage: target };
+  if ((await T.availability(opts)) === "unavailable")
+    return "This language pair is unavailable on this device.";
+  models.set(source + ":" + target, await T.create(opts));
+  return "Device translation is ready.";
+}
+export async function translate(s: string, from: string, to: string) {
+  if (from === to) return "";
+  let model = models.get(from + ":" + to);
+  const T = (window as any).Translator;
+  if (!model && T) {
+    try {
+      const options = { sourceLanguage: from, targetLanguage: to };
+      if ((await T.availability(options)) === "available") {
+        model = (await T.create(options)) as LocalTranslator;
+        models.set(from + ":" + to, model);
+      }
+    } catch {}
+  }
+  if (model) {
+    try {
+      return await model.translate(s);
+    } catch {}
+  }
+  if ([from, to].every((l) => ["hi", "en"].includes(l))) {
+    const p = phrases.find(
+      (p) => normalize(p[from === "en" ? 0 : 1]) === normalize(s),
+    );
+    if (p) return p[to === "en" ? 0 : 1];
+  }
+  return "";
+}
+export { speak, unlockAudio, cancelSpeech } from "./voice";
+export async function installLanguagePack(source: string, target: string) {
+  const { loadLocalTranslator } = await import("./local-translator");
+  models.set(source + ":" + target, await loadLocalTranslator(source, target));
+}
+export function signFor(text: string) {
+  return phrases.find(
+    (p) => p[2] && p.slice(0, 2).some((s) => normalize(s) === normalize(text)),
+  )?.[2];
+}
+export function parseCode(value: string) {
+  let s = value.trim();
+  try {
+    s = new URL(s).searchParams.get("join") || s;
+  } catch {}
+  return (
+    s
+      .replace(/[^a-z0-9]/gi, "")
+      .toUpperCase()
+      .match(/.{1,4}/g)
+      ?.join("-") || ""
+  );
+}
