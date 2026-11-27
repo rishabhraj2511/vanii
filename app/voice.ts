@@ -1,7 +1,7 @@
 let worker: Worker | undefined;
 type AudioResult = { samples: Int16Array; sampleRate: number };
 function renderVoice(text: string, language: string): Promise<AudioResult> {
-  worker ||= new Worker("/voice-worker.js", { type: "module" });
+  worker ||= new Worker("./voice-worker.js", { type: "module" });
   const current = worker,
     { port1, port2 } = new MessageChannel();
   return new Promise((resolve, reject) => {

@@ -1944,3 +1944,69 @@ footer {
 .relay-option small {
   color: #645b72;
 }
+
+.signin-page {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #f3f1f7;
+}
+.signin-card {
+  width: min(100%, 860px);
+  display: grid;
+  grid-template-columns: 0.82fr 1fr;
+  border: 1px solid #e1dce9;
+  background: white;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 18px 65px -48px #3926518c;
+}
+.signin-picture {
+  min-height: 430px;
+  background:
+    linear-gradient(145deg, #100e1980, #31244430),
+    url("/globe.webp") center/cover,
+    #292235;
+}
+.signin-content {
+  padding: clamp(28px, 5vw, 58px);
+  align-self: center;
+  min-width: 0;
+}
+.signin-content h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.06;
+  letter-spacing: -0.055em;
+  margin: 32px 0 12px;
+}
+.signin-content > p {
+  color: #5d5668;
+  line-height: 1.5;
+  margin: 0 0 24px;
+}
+.google-button-slot {
+  width: 100%;
+  min-height: 40px;
+}
+.signin-content .signin-note {
+  font-size: 0.9rem;
+  margin: 10px 0;
+}
+@media (max-width: 640px) {
+  .signin-card {
+    max-width: 420px;
+    grid-template-columns: 1fr;
+  }
+  .signin-picture {
+    min-height: 110px;
+    max-height: 145px;
+    background-position: center 57%;
+  }
+  .signin-content {
+    padding: 28px;
+  }
+  .signin-page {
+    padding: 16px;
+  }
+}

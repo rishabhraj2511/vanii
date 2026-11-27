@@ -31,6 +31,7 @@ export const members = sqliteTable(
       .notNull()
       .references(() => rooms.code, { onDelete: "cascade" }),
     secret: text().notNull(),
+    googleSubject: text(),
     name: text().notNull(),
     hand: integer().notNull().default(0),
     seen: integer().notNull(),
@@ -75,4 +76,18 @@ export const screenFrames = sqliteTable(
     updated: integer().notNull(),
   },
   (t) => [index("active_screen").on(t.room, t.updated)],
+);
+
+export const googleSessions = sqliteTable(
+  "google_sessions",
+  {
+    tokenHash: text().primaryKey(),
+    challenge: text().notNull().unique(),
+    subject: text().notNull(),
+    email: text().notNull(),
+    displayName: text().notNull(),
+    created: integer().notNull(),
+    expires: integer().notNull(),
+  },
+  (t) => [index("sessions_expiry").on(t.expires)],
 );

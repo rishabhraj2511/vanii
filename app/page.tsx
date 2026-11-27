@@ -1,11 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
   CalendarPlus,
   CircleUserRound,
   LogOut,
-  LogIn,
   CalendarClock,
   ChevronRight,
   Captions,
@@ -28,9 +27,8 @@ import {
 } from "lucide-react";
 import { Brand, Modal, Choices, DeviceCheck } from "./ui";
 import { Room } from "./room";
-import { GoogleConnection } from "./google-connection";
+import { Account, currentAccount, logOut, SignIn } from "./google-connection";
 import { SchedulePanel } from "./schedule";
-import { guestCalendarKey } from "./schedule-data";
 import { MeetingReport } from "./report";
 import {
   api,
@@ -47,11 +45,77 @@ import {
 } from "./studio";
 type Visit = { room: string; title: string; time: number; duration: number };
 export default function Home() {
-  const [account, setAccount] = useState<{
-    displayName: string;
-    signedIn: boolean;
-    accountLink: string;
-  } | null>(null);
+  const [account, setAccount] = useState<Account | null>(null),
+    [checking, setChecking] = useState(true),
+    [authError, setAuthError] = useState("");
+  const request = useRef(0);
+  const refresh = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const user = await currentAccount();
+      if (request.current === id) {
+        setAccount(user);
+        setAuthError("");
+      }
+    } catch {
+      if (request.current === id)
+        setAuthError("Your session could not be checked. Please try again.");
+    } finally {
+      if (request.current === id) setChecking(false);
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    function changed(e: StorageEvent) {
+      if (e.key === "vanii.account.changed") void refresh();
+    }
+    window.addEventListener("focus", refresh);
+    window.addEventListener("storage", changed);
+    window.addEventListener("vanii:auth-required", refresh);
+    return () => {
+      request.current++;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("vanii:auth-required", refresh);
+    };
+  }, [refresh]);
+  const changed = useCallback((user: Account | null) => {
+    request.current++;
+    setAuthError("");
+    setChecking(false);
+    setAccount(user);
+    try {
+      localStorage.setItem("vanii.account.changed", crypto.randomUUID());
+    } catch {}
+  }, []);
+  if (!account)
+    return (
+      <SignIn
+        onSuccess={changed}
+        checking={checking}
+        error={authError}
+        retry={refresh}
+      />
+    );
+  return (
+    <Workspace
+      key={account.accountId}
+      account={account}
+      onLogout={async () => {
+        await logOut();
+        changed(null);
+      }}
+    />
+  );
+}
+function Workspace({
+  account,
+  onLogout,
+}: {
+  account: Account;
+  onLogout: () => Promise<void>;
+}) {
+  const prefix = account.accountId + ".";
   const [modal, M] = useState(""),
     [p, P] = useState<Prefs>(basePrefs),
     [s, S] = useState<Session | null>(null),
@@ -67,8 +131,9 @@ export default function Home() {
     [reverse, R] = useState(false),
     [end, D] = useState<any>(null);
   useEffect(() => {
-    P({ ...basePrefs, ...readLocal("preferences", {}) });
-    V(readLocal("visits", []));
+    const stored = readLocal<Partial<Prefs>>(prefix + "preferences", {});
+    P({ ...basePrefs, ...stored, name: stored.name || account.displayName });
+    V(readLocal(prefix + "visits", []));
     setToday(
       new Intl.DateTimeFormat(undefined, {
         weekday: "long",
@@ -76,21 +141,6 @@ export default function Home() {
         day: "numeric",
       }).format(new Date()),
     );
-    fetch("/api/profile")
-      .then(async (response) => {
-        if (!response.ok) return;
-        const value = (await response.json()) as {
-          displayName: string;
-          signedIn: boolean;
-          accountLink: string;
-        };
-        setAccount(value);
-        if (value.displayName)
-          P((current) =>
-            current.name ? current : { ...current, name: value.displayName },
-          );
-      })
-      .catch(() => {});
     const j = new URLSearchParams(location.search).get("join");
     if (j) {
       C(parseCode(j));
@@ -99,7 +149,7 @@ export default function Home() {
   }, []);
   function prefs(q: Prefs) {
     P(q);
-    save("preferences", q);
+    save(prefix + "preferences", q);
   }
   function open(m: string) {
     E("");
@@ -114,7 +164,6 @@ export default function Home() {
       const session = await api({
         action: modal === "Join meeting" ? "join" : "create",
         room: parseCode(code),
-        guestKey: modal === "Join meeting" ? guestCalendarKey() : undefined,
         title,
         name: p.name.trim(),
       });
@@ -142,7 +191,7 @@ export default function Home() {
       ...visits,
     ].slice(0, 25);
     V(v);
-    save("visits", v);
+    save(prefix + "visits", v);
     history.replaceState(null, "", location.pathname);
     A("Workspace");
   }
@@ -217,7 +266,7 @@ export default function Home() {
             </button>
             <button className="account-button" onClick={() => open("Account")}>
               <CircleUserRound size={17} />
-              {account?.signedIn ? "Account" : "Log in"}
+              Account
             </button>
           </div>
         </div>
@@ -378,7 +427,7 @@ export default function Home() {
                 className="link"
                 onClick={() => {
                   V([]);
-                  save("visits", []);
+                  save(prefix + "visits", []);
                 }}
               >
                 Clear history
@@ -506,16 +555,7 @@ export default function Home() {
           )}
           {modal === "My preferences" && (
             <>
-              {account && (
-                <p>
-                  {account.signedIn
-                    ? "Signed in as " + account.displayName + ". "
-                    : "Guest profile. "}
-                  <a href={account.accountLink} target="_top">
-                    {account.signedIn ? "Sign out" : "Sign in with ChatGPT"}
-                  </a>
-                </p>
-              )}
+              <p>Signed in as {account.email}.</p>
               <p>Your choices are saved on this device.</p>
               <label>
                 Display name
@@ -533,43 +573,24 @@ export default function Home() {
           )}
           {modal === "Account" && (
             <div className="account-panel">
-              <p>
-                {account?.signedIn
-                  ? "Signed in as " + account.displayName
-                  : "Log in to access your Vanii workspace."}
-              </p>
-              {account?.signedIn ? (
-                <>
-                  <GoogleConnection />
-                  <a
-                    className="account-link"
-                    href={account.accountLink}
-                    target="_top"
-                  >
-                    <LogOut size={17} />
-                    Log out
-                  </a>
-                </>
-              ) : (
-                <>
-                  <a
-                    className="account-link"
-                    href={
-                      account?.accountLink ||
-                      "/signin-with-chatgpt?return_to=%2F"
-                    }
-                    target="_top"
-                  >
-                    <LogIn size={17} />
-                    Log in with ChatGPT
-                  </a>
-                  <p className="note">
-                    Using a Google account? Choose{" "}
-                    <strong>Continue with Google</strong> on the ChatGPT sign-in
-                    screen.
-                  </p>
-                </>
-              )}
+              <h3>{account.displayName}</h3>
+              <p>{account.email}</p>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  B(true);
+                  try {
+                    await onLogout();
+                  } catch {
+                    E("Could not log out. Please try again.");
+                    B(false);
+                  }
+                }}
+              >
+                <LogOut size={17} />
+                {busy ? "Logging out…" : "Log out"}
+              </button>
+              {err && <p role="alert">{err}</p>}
             </div>
           )}
           {modal === "Device check" && <DeviceCheck />}
@@ -648,8 +669,8 @@ export default function Home() {
               <h3>Start or join a room</h3>
               <p>
                 Choose a display name and create a room, or paste a meeting
-                link. Use the room code to invite people with access to this
-                site.
+                link. Anyone with the room code can sign in with Google and
+                join.
               </p>
               <h3>Set your languages</h3>
               <p>

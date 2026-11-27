@@ -36,6 +36,8 @@ import {
   translate,
 } from "./studio";
 import { MeetingMedia } from "./rtc";
+import { meetingFetch } from "./transport";
+import { invitation } from "./schedule-data";
 import { relayScreen } from "./screen-relay";
 function Tile({
   name,
@@ -308,7 +310,7 @@ export function Room({
     }
     void poll();
     function pagehide() {
-      void fetch("/api/studio", {
+      void meetingFetch("/api/studio", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...s, action: "leave" }),
@@ -510,7 +512,7 @@ export function Room({
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(
-                    location.origin + "/?join=" + s.room,
+                    invitation(s.room),
                   );
                   N("Invite link copied.");
                 } catch {

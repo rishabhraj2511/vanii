@@ -1,22 +1,6 @@
-import { getChatGPTUser } from "../../chatgpt-auth";
 import type { D1Database } from "@cloudflare/workers-types";
 export const reply = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
-export async function organizerKey(guest: unknown) {
-  const user = await getChatGPTUser();
-  if (user) return "account:" + user.userId;
-  if (typeof guest !== "string" || !/^[a-f0-9-]{72}$/.test(guest)) return "";
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(guest),
-  );
-  return (
-    "device:" +
-    Array.from(new Uint8Array(digest), (n) =>
-      n.toString(16).padStart(2, "0"),
-    ).join("")
-  );
-}
 export function roomCode() {
   return crypto
     .randomUUID()
@@ -31,13 +15,8 @@ export async function calendarAction(
   db: D1Database,
   b: Record<string, unknown>,
   now: number,
+  owner: string,
 ) {
-  const owner = await organizerKey(b.guestKey);
-  if (!owner)
-    return reply(
-      { error: "Sign in or enable device storage to manage your meetings." },
-      401,
-    );
   const code = String(b.room || "").slice(0, 18);
   if (b.action === "agenda") {
     const result = await db

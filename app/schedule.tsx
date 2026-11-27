@@ -12,13 +12,7 @@ import {
   CalendarClock,
 } from "lucide-react";
 import { api } from "./studio";
-import {
-  Booking,
-  calendarFile,
-  invitation,
-  localInput,
-  guestCalendarKey,
-} from "./schedule-data";
+import { Booking, calendarFile, invitation, localInput } from "./schedule-data";
 import { Modal } from "./ui";
 
 const when = (ms: number) =>
@@ -53,10 +47,7 @@ export function SchedulePanel({
   const refresh = useCallback(async () => {
     setLoadError("");
     try {
-      setBookings(
-        (await api({ action: "agenda", guestKey: guestCalendarKey() }))
-          .bookings,
-      );
+      setBookings((await api({ action: "agenda" })).bookings);
     } catch (e) {
       setLoadError((e as Error).message);
     } finally {
@@ -100,7 +91,6 @@ export function SchedulePanel({
       const data = await api({
         action: editing ? "reschedule" : "schedule",
         room: editing?.code,
-        guestKey: guestCalendarKey(),
         requestKey: request.current,
         title,
         starts: ms,
@@ -142,7 +132,6 @@ export function SchedulePanel({
       await api({
         action: "cancel",
         room: cancel.code,
-        guestKey: guestCalendarKey(),
       });
       setCancel(null);
       setFeedback("Meeting cancelled.");
@@ -293,8 +282,8 @@ export function SchedulePanel({
               </select>
             </label>
             <p className="note">
-              The invite link works once you start the room. Participants need
-              access to this site.
+              The invite link works once you start the room. Participants sign
+              in with Google to join.
             </p>
             {error && (
               <p role="alert" className="error">

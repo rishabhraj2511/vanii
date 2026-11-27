@@ -1,24 +1,21 @@
-import { calendarAction, organizerKey, roomCode } from "./scheduling";
+import {
+  digest as hash,
+  sameOriginJSON,
+  sessionUser,
+} from "../../../lib/vanii-session";
+import { calendarAction, roomCode } from "./scheduling";
 import { env } from "cloudflare:workers";
 export const dynamic = "force-dynamic";
 const json = (v: unknown, status = 200) =>
   Response.json(v, { status, headers: { "Cache-Control": "no-store" } });
 const clip = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
-const hash = async (s: string) =>
-  Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
-    ),
-    (b) => b.toString(16).padStart(2, "0"),
-  ).join("");
 export async function POST(req: Request) {
-  const crossSite = req.headers.get("sec-fetch-site") === "cross-site";
-  if (
-    crossSite ||
-    !req.headers.get("content-type")?.includes("application/json")
-  )
+  if (!sameOriginJSON(req))
     return json({ error: "Request origin mismatch." }, 403);
+  const user = await sessionUser(env.DB!, req);
+  if (!user) return json({ error: "Sign in with Google to use Vanii." }, 401);
+  const owner = "google:" + user.subject;
   const raw = await req.text();
   if (raw.length > 225000) return json({ error: "Message is too large." }, 413);
   let b;
@@ -36,7 +33,7 @@ export async function POST(req: Request) {
     cutoff = now - 120000,
     act = b.action;
   if (["schedule", "agenda", "reschedule", "cancel"].includes(act))
-    return calendarAction(db, b, now);
+    return calendarAction(db, b, now, owner);
   let room = clip(b.room, 24).toUpperCase();
   if (act === "create" || act === "join") {
     await db.prepare("DELETE FROM rooms WHERE expires<?").bind(now).run();
@@ -46,7 +43,7 @@ export async function POST(req: Request) {
     if (!name) return json({ error: "Enter your display name." }, 400);
     const token = await hash(secret);
     const insert = db.prepare(
-      "INSERT INTO members (id,room,secret,name,seen) VALUES (?,?,?,?,?)",
+      "INSERT INTO members (id,room,secret,name,seen,googleSubject) VALUES (?,?,?,?,?,?)",
     );
     let title = clip(b.title, 80) || "Instant meeting";
     let cursor = 0;
@@ -59,7 +56,7 @@ export async function POST(req: Request) {
             "INSERT INTO rooms (code,title,host,expires) VALUES (?,?,?,?)",
           )
           .bind(room, title, id, now + 12 * 3600000),
-        insert.bind(id, room, token, name, now),
+        insert.bind(id, room, token, name, now, user.subject),
       ]);
     } else {
       const record = await db
@@ -74,8 +71,6 @@ export async function POST(req: Request) {
           404,
         );
       title = record.title;
-      const owner =
-        record.organizer && !record.host ? await organizerKey(b.guestKey) : "";
       if (record.organizer && !record.host && record.organizer !== owner)
         return json(
           {
@@ -91,9 +86,21 @@ export async function POST(req: Request) {
           .bind(room),
         db
           .prepare(
-            "INSERT INTO members(id,room,secret,name,seen) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM members WHERE room=? AND seen>?)<8 AND EXISTS (SELECT 1 FROM rooms WHERE code=? AND expires>? AND (host!='' OR organizer=?))",
+            "INSERT INTO members(id,room,secret,name,seen,googleSubject) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM members WHERE room=? AND seen>?)<8 AND EXISTS (SELECT 1 FROM rooms WHERE code=? AND expires>? AND (host!='' OR organizer=?))",
           )
-          .bind(id, room, token, name, now, room, cutoff, room, now, owner),
+          .bind(
+            id,
+            room,
+            token,
+            name,
+            now,
+            user.subject,
+            room,
+            cutoff,
+            room,
+            now,
+            owner,
+          ),
         db
           .prepare(
             "UPDATE rooms SET host=?,expires=? WHERE code=? AND host='' AND organizer=? AND EXISTS(SELECT 1 FROM members WHERE id=?)",
@@ -118,9 +125,9 @@ export async function POST(req: Request) {
   const id = clip(b.id, 50),
     member = await db
       .prepare(
-        "SELECT m.name,r.host FROM members m JOIN rooms r ON r.code=m.room WHERE m.id=? AND m.room=? AND m.secret=? AND r.expires>?",
+        "SELECT m.name,r.host FROM members m JOIN rooms r ON r.code=m.room WHERE m.id=? AND m.room=? AND m.secret=? AND m.googleSubject=? AND r.expires>?",
       )
-      .bind(id, room, await hash(clip(b.secret, 50)), now)
+      .bind(id, room, await hash(clip(b.secret, 50)), user.subject, now)
       .first<{ name: string; host: string }>();
   if (!member) return json({ error: "This meeting session has ended." }, 410);
   if (act === "screen") {

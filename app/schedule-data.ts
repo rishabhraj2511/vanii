@@ -1,18 +1,3 @@
-// Browser-local organizer key for guests. Signed-in ownership comes from the server.
-let sessionKey = "";
-export function guestCalendarKey() {
-  try {
-    const key = "vanii.organizer";
-    let value = localStorage.getItem(key);
-    if (!value) {
-      value = crypto.randomUUID() + crypto.randomUUID();
-      localStorage.setItem(key, value);
-    }
-    return value;
-  } catch {
-    return (sessionKey ||= crypto.randomUUID() + crypto.randomUUID());
-  }
-}
 export type Booking = {
   code: string;
   title: string;
@@ -22,7 +7,7 @@ export type Booking = {
   active: number;
 };
 export function invitation(code: string) {
-  const url = new URL("/", location.origin);
+  const url = new URL(location.pathname, location.origin);
   url.searchParams.set("join", code);
   return url.href;
 }

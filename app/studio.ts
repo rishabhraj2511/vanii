@@ -1,3 +1,5 @@
+import { meetingFetch } from "./transport";
+
 export const basePrefs = {
   name: "",
   speaker: "en",
@@ -87,7 +89,7 @@ export function save(key: string, value: unknown) {
   } catch {}
 }
 export async function api(data: Record<string, unknown>) {
-  const r = await fetch("/api/studio", {
+  const r = await meetingFetch("/api/studio", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -95,6 +97,7 @@ export async function api(data: Record<string, unknown>) {
   if (!r.headers.get("content-type")?.includes("json"))
     throw Error("Meeting service is unavailable. Please retry.");
   const v: any = await r.json();
+  if (r.status === 401) window.dispatchEvent(new Event("vanii:auth-required"));
   if (!r.ok)
     throw Object.assign(Error(v.error || "Request failed."), {
       status: r.status,

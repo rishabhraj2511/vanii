@@ -21,7 +21,7 @@ import {
 export function Brand() {
   return (
     <span className="brand">
-      <img src="/favicon.svg" alt="" />
+      <img src="./favicon.svg" alt="" />
       Vanii<span className="branddot">.</span>
     </span>
   );
