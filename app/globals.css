@@ -271,7 +271,7 @@ footer,
   color: #888294;
 }
 .workspace {
-  padding: 28px 0;
+  padding: clamp(1.5rem, 4vw, 3.5rem) 0;
 }
 .workspace h1,
 .roomwrap h1 {
@@ -279,7 +279,21 @@ footer,
   margin: 9px 0 16px;
 }
 .workspace .actions {
-  margin: 12px 0;
+  margin-top: 1.5rem;
+}
+.workspace h1 {
+  font-size: clamp(2.25rem, 3.8vw, 3.5rem);
+  line-height: 1.08;
+}
+.workspace ~ .history .empty {
+  min-height: 7rem;
+}
+.visit strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.visit span {
+  flex-shrink: 0;
 }
 .empty {
   display: flex;
@@ -1500,6 +1514,26 @@ footer {
 }
 
 /* Meeting dashboard */
+@media (min-width: 951px) {
+  .topin:has(.header-account),
+  .wrap,
+  .wrap + footer {
+    width: min(94rem, calc(100% - clamp(4rem, 8vw, 10rem)));
+    max-width: none;
+  }
+}
+:is(body, #root):has(> .wrap) {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+}
+.wrap,
+.wrap + footer {
+  margin-block: 0;
+}
+.wrap {
+  flex: 1;
+}
 .header-account,
 .hub-ctas,
 .agenda-heading,
@@ -1559,8 +1593,8 @@ footer {
 }
 .hub-hero-copy > p:not(.hub-date) {
   color: #ded8e8;
-  font-size: 1rem;
-  max-width: 465px;
+  font-size: clamp(1rem, 1.2vw, 1.125rem);
+  max-width: 44ch;
 }
 .hub-ctas {
   flex-wrap: wrap;
@@ -1586,9 +1620,8 @@ footer {
 .dashboard-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
-  gap: 16px;
-  margin-top: 20px;
-  align-items: start;
+  gap: clamp(1rem, 1.5vw, 1.5rem);
+  margin-top: clamp(1rem, 2vw, 1.75rem);
 }
 .agenda-box,
 .prefs-box {
@@ -1645,7 +1678,7 @@ footer {
 .agenda-empty p,
 .agenda-message {
   color: #655d71;
-  font-size: 0.93rem;
+  font-size: 1rem;
   line-height: 1.5;
 }
 .agenda-message {
@@ -1813,23 +1846,40 @@ footer {
     max-width: 420px;
   }
 }
+@media (max-width: 540px) {
+  .topin:has(.header-account) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.5rem;
+    padding-block: 0.625rem;
+  }
+  .header-account {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .topin:has(.header-account) nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .topin:has(.header-account) nav button {
+    flex: 1;
+    font-size: 0.9375rem;
+    min-height: 44px;
+  }
+  .hub-ctas {
+    display: grid;
+  }
+  .visit {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+  }
+  .visit span {
+    grid-column: 2;
+    margin-left: 0;
+  }
+}
 @media (max-width: 420px) {
-  .header-account .prefs-icon {
-    display: none;
-  }
-  .header-account .account-button svg {
-    width: 15px;
-  }
-  .header-account .account-button {
-    min-height: 34px;
-    font-size: 0.82rem;
-  }
-  .topin nav button {
-    padding: 6px;
-  }
-  .topin {
-    gap: 5px;
-  }
   .hub-hero {
     padding: 21px 17px;
   }
@@ -1953,9 +2003,9 @@ footer {
   background: #f3f1f7;
 }
 .signin-card {
-  width: min(100%, 860px);
+  width: min(100%, 72rem);
   display: grid;
-  grid-template-columns: 0.82fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   border: 1px solid #e1dce9;
   background: white;
   border-radius: 24px;
@@ -1963,25 +2013,27 @@ footer {
   box-shadow: 0 18px 65px -48px #3926518c;
 }
 .signin-picture {
-  min-height: 430px;
+  min-height: clamp(24rem, 38vw, 34rem);
   background:
     linear-gradient(145deg, #100e1980, #31244430),
     url("/globe.webp") center/cover,
     #292235;
 }
 .signin-content {
-  padding: clamp(28px, 5vw, 58px);
+  padding: clamp(1.75rem, 4vw, 4.5rem);
   align-self: center;
   min-width: 0;
 }
 .signin-content h1 {
-  font-size: clamp(2rem, 4vw, 3rem);
+  font-size: clamp(2rem, 3.8vw, 3.5rem);
   line-height: 1.06;
   letter-spacing: -0.055em;
   margin: 32px 0 12px;
 }
 .signin-content > p {
   color: #5d5668;
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
+  max-width: 38ch;
   line-height: 1.5;
   margin: 0 0 24px;
 }
@@ -1993,18 +2045,20 @@ footer {
   font-size: 0.9rem;
   margin: 10px 0;
 }
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .signin-card {
-    max-width: 420px;
+    max-width: 32rem;
     grid-template-columns: 1fr;
   }
   .signin-picture {
-    min-height: 110px;
-    max-height: 145px;
+    min-height: clamp(8rem, 30vw, 12rem);
     background-position: center 57%;
   }
   .signin-content {
-    padding: 28px;
+    padding: clamp(1.25rem, 5vw, 2.25rem);
+  }
+  .signin-content h1 {
+    margin-top: 1.25rem;
   }
   .signin-page {
     padding: 16px;
