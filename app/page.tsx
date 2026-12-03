@@ -131,7 +131,10 @@ function Workspace({
   const [finishedMeeting, setFinishedMeeting] = useState<FinishedMeeting | null>(null);
   useEffect(() => {
     const stored = readLocal<Partial<Prefs>>(prefix + "preferences", {});
-    setPreferences({ ...basePrefs, ...stored, name: stored.name || account.displayName });
+    setPreferences({ ...basePrefs, ...stored,
+      captionLanguage: stored.captionLanguage || stored.listener || basePrefs.captionLanguage,
+      voice: stored.captionLanguage ? (stored.voice ?? true) : true,
+      name: stored.name || account.displayName });
     setVisits(readLocal(prefix + "visits", []));
     setToday(
       new Intl.DateTimeFormat(undefined, {
@@ -156,7 +159,7 @@ function Workspace({
   }
   async function enter(e: React.FormEvent) {
     e.preventDefault();
-    if (preferences.voice) unlockAudio();
+    unlockAudio();
     setBusy(true);
     setFormError("");
     try {
@@ -326,7 +329,7 @@ function Workspace({
                       <Captions size={16} />
                       Live captions
                     </dt>
-                    <dd>{preferences.captions ? "On" : "Off"}</dd>
+                    <dd>{preferences.captions ? languages[preferences.captionLanguage] : "Off"}</dd>
                   </div>
                 </dl>
               </section>
@@ -510,9 +513,8 @@ function Workspace({
                 <Choices p={preferences} set={savePreferences} />
               </details>
               <p className="note">
-                Room members can read shared messages and captions. Text expires
-                with the room. Optional compatibility sharing temporarily relays
-                your latest screen image.
+                Turning on your mic shares your voice and starts automatic captions. Your browser
+                may use its speech service. Language models may download on first use.
               </p>
               {formError && (
                 <p role="alert" className="error">
@@ -647,9 +649,8 @@ function Workspace({
               </p>
               <h3>Set your languages</h3>
               <p>
-                Choose how you speak and listen independently. Enable device
-                translation for a supported pair, or use built-in Hindi–English
-                quick phrases.
+                Choose a speaking language, a listening language and a caption language.
+                Turn on your mic to share speech. Captions and translated voice start automatically.
               </p>
               <h3>Speak, type or sign</h3>
               <p>

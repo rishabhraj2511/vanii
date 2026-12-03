@@ -2,6 +2,7 @@ type Peer = {
   pc: RTCPeerConnection;
   stream: MediaStream;
   pending: RTCIceCandidateInit[];
+  lastOffer: number;
 };
 export class MeetingMedia {
   peers = new Map<string, Peer>();
@@ -13,18 +14,23 @@ export class MeetingMedia {
   constructor(
     private id: string,
     private send: (target: string, data: unknown) => Promise<unknown>,
-    private display: (id: string, stream: MediaStream | null) => void,
+    private display: (id: string, stream: MediaStream | null, connected: boolean) => void,
     private report: (message: string) => void,
   ) {}
 
   async peer(id: string, offer: boolean) {
     const existing = this.peers.get(id);
-    if (existing) return existing;
+    if (existing) {
+      if (offer && Date.now() - existing.lastOffer > 15000 &&
+          ["failed", "disconnected", "new"].includes(existing.pc.connectionState))
+        await this.offer(id, existing);
+      return existing;
+    }
     const pc = new RTCPeerConnection({
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
     const stream = new MediaStream();
-    const entry: Peer = { pc, stream, pending: [] };
+    const entry: Peer = { pc, stream, pending: [], lastOffer: 0 };
     this.peers.set(id, entry);
     pc.onicecandidate = (event) => {
       if (event.candidate && !this.closed) {
@@ -33,24 +39,34 @@ export class MeetingMedia {
         );
       }
     };
+    const display = () => {
+      if (!this.closed && this.peers.get(id) === entry)
+        this.display(id, stream, pc.connectionState === "connected" ||
+          ["connected", "completed"].includes(pc.iceConnectionState));
+    };
     pc.ontrack = (event) => {
       if (!stream.getTrackById(event.track.id)) stream.addTrack(event.track);
-      this.display(id, stream);
+      event.track.onunmute = event.track.onmute = event.track.onended = display;
+      display();
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed")
-        this.report(
-          "Media connection failed. Rejoin or try another network. Text chat is available.",
-        );
-    };
-    if (offer) {
-      for (const kind of ["audio", "video"])
-        pc.addTransceiver(kind, { direction: "sendrecv" });
-      await this.attachTracks(pc);
-      await pc.setLocalDescription(await pc.createOffer());
-      await this.send(id, { sdp: pc.localDescription });
-    }
+    pc.onconnectionstatechange = pc.oniceconnectionstatechange = display;
+    if (offer) await this.offer(id, entry);
     return entry;
+  }
+
+  private async offer(id: string, peer: Peer) {
+    peer.lastOffer = Date.now();
+    const pc = peer.pc;
+    if (pc.signalingState === "have-local-offer") {
+      await pc.setLocalDescription({ type: "rollback" });
+    }
+    if (pc.signalingState !== "stable") return;
+    const restart = pc.getTransceivers().length > 0;
+    if (!restart) for (const kind of ["audio", "video"])
+      pc.addTransceiver(kind, { direction: "sendrecv" });
+    await this.attachTracks(pc);
+    await pc.setLocalDescription(await pc.createOffer({ iceRestart: restart }));
+    await this.send(id, { sdp: pc.localDescription });
   }
 
   async signal(
@@ -61,7 +77,7 @@ export class MeetingMedia {
     if (data.sdp) {
       await pc.setRemoteDescription(data.sdp);
       for (const candidate of pending.splice(0))
-        await pc.addIceCandidate(candidate);
+        await pc.addIceCandidate(candidate).catch(() => {});
       if (data.sdp.type === "offer") {
         // Answer with the transceivers negotiated by the remote offer.
         for (const transceiver of pc.getTransceivers())
@@ -103,7 +119,7 @@ export class MeetingMedia {
         type === "screen"
           ? await devices.getDisplayMedia({ video: true })
           : await devices.getUserMedia(
-              type === "audio" ? { audio: true } : { video: true },
+              type === "audio" ? { audio: { echoCancellation: true, noiseSuppression: true } } : { video: true },
             );
       const track = stream.getTracks()[0];
       if (this.closed) {

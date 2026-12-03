@@ -130,6 +130,17 @@ export async function POST(req: Request) {
       .bind(id, room, await hash(clip(b.secret, 50)), user.subject, now)
       .first<{ name: string; host: string }>();
   if (!member) return json({ error: "This meeting session has ended." }, 410);
+  if (act === "audio") {
+    const target = clip(b.target, 50);
+    if (!target || target === id || typeof b.iv !== "string" ||
+        !/^[A-Za-z0-9+/]{16}$/.test(b.iv) || typeof b.packet !== "string" ||
+        b.packet.length > 20000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.packet))
+      return json({ error: "Invalid audio packet." }, 400);
+    await db.prepare(
+      "INSERT INTO events(room,sender,name,target,kind,body,created) SELECT ?,?,?,?,'audio',?,? WHERE EXISTS (SELECT 1 FROM members WHERE id=? AND room=? AND seen>?)",
+    ).bind(room, id, member.name, target, JSON.stringify({ iv: b.iv, packet: b.packet }), now, target, room, cutoff).run();
+    return json({ ok: true });
+  }
   if (act === "screen") {
     if (b.jpeg === null) {
       await db
@@ -162,9 +173,9 @@ export async function POST(req: Request) {
         .bind(room, cutoff),
       db
         .prepare(
-          "SELECT id,sender,name,kind,body,created FROM events WHERE room=? AND id>? AND (target IN ('',?) OR (kind='chat' AND sender=?)) ORDER BY id LIMIT 150",
+          "SELECT id,sender,name,kind,body,created FROM events WHERE room=? AND id>? AND (kind!='audio' OR created>?) AND (target IN ('',?) OR (kind='chat' AND sender=?)) ORDER BY id LIMIT 150",
         )
-        .bind(room, Math.max(0, Number(b.cursor) || 0), id, id),
+        .bind(room, Math.max(0, Number(b.cursor) || 0), now - 8000, id, id),
       db
         .prepare(
           "SELECT sender,updated FROM screen_frames WHERE room=? AND sender!=? AND updated>?",
@@ -178,6 +189,7 @@ export async function POST(req: Request) {
       db
         .prepare("DELETE FROM screen_frames WHERE room=? AND updated<?")
         .bind(room, now - 10000),
+      db.prepare("DELETE FROM events WHERE room=? AND kind='audio' AND created<?").bind(room, now - 8000),
     ]);
     return json({
       members: result[1].results,
