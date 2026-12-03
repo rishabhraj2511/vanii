@@ -2,17 +2,18 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import type { Message } from "./studio";
-type Details = {
+export type FinishedMeeting = {
+  room: string;
   title: string;
   time: number;
   duration: number;
   people: number;
   records: Message[];
 };
-export function MeetingReport({ info }: { info: Details }) {
-  const [summary, S] = useState(""),
-    [status, N] = useState(""),
-    [busy, B] = useState(false);
+export function MeetingReport({ info }: { info: FinishedMeeting }) {
+  const [summary, setSummary] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
   const lines = info.records.map(
     (x) =>
       new Date(x.time).toLocaleTimeString() +
@@ -23,12 +24,12 @@ export function MeetingReport({ info }: { info: Details }) {
       (x.translated ? "\n" + x.translated : ""),
   );
   async function summarize() {
-    B(true);
-    N("Preparing summary…");
+    setBusy(true);
+    setStatus("Preparing summary…");
     try {
       const model = (window as any).Summarizer;
       if (!model || (await model.availability()) === "unavailable") {
-        N(
+        setStatus(
           "On-device summaries are unavailable in this browser. You can download the meeting report.",
         );
         return;
@@ -39,15 +40,15 @@ export function MeetingReport({ info }: { info: Details }) {
         length: "short",
       });
       try {
-        S(await session.summarize(lines.join("\n")));
-        N("");
+        setSummary(await session.summarize(lines.join("\n")));
+        setStatus("");
       } finally {
         session.destroy();
       }
     } catch {
-      N("Summary unavailable for this text or language.");
+      setStatus("Summary unavailable for this text or language.");
     } finally {
-      B(false);
+      setBusy(false);
     }
   }
   function download() {

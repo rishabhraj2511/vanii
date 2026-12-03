@@ -63,8 +63,8 @@ export function Modal({
   );
 }
 export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
-  const [note, N] = useState("");
-  const [source, Source] = useState(p.listener === "en" ? "hi" : "en");
+  const [note, setNote] = useState("");
+  const [source, setSource] = useState(p.listener === "en" ? "hi" : "en");
   const [downloading, setDownloading] = useState(false);
   const field = (
     key: "speaker" | "listener" | "sign" | "mode" | "speed",
@@ -126,15 +126,15 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
             try {
               unlockAudio();
               cancelSpeech();
-              N("Playing voice…");
+              setNote("Playing voice…");
               const sample =
                 new Intl.DisplayNames([p.listener], { type: "language" }).of(
                   p.listener,
                 ) || languages[p.listener];
               await speak(sample, p.listener, p.speed);
-              N("Voice test complete.");
+              setNote("Voice test complete.");
             } catch (e) {
-              N((e as Error).message);
+              setNote((e as Error).message);
             }
           }}
         >
@@ -179,7 +179,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
       </details>
       <label>
         Translate incoming speech from
-        <select value={source} onChange={(e) => Source(e.target.value)}>
+        <select value={source} onChange={(e) => setSource(e.target.value)}>
           {Object.entries(languages).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
@@ -191,11 +191,11 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         className="subbtn"
         type="button"
         onClick={async () => {
-          N("Checking language pair…");
+          setNote("Checking language pair…");
           try {
-            N(await enableTranslation(source, p.listener));
+            setNote(await enableTranslation(source, p.listener));
           } catch {
-            N("Translation model unavailable. Quick phrases still work.");
+            setNote("Translation model unavailable. Quick phrases still work.");
           }
         }}
       >
@@ -210,17 +210,17 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
             disabled={downloading}
             onClick={async () => {
               setDownloading(true);
-              N("Preparing the translation model. Keep this tab open…");
+              setNote("Preparing the translation model. Keep this tab open…");
               try {
                 await installLanguagePack(source, p.listener);
-                N(
+                setNote(
                   languages[source] +
                     " to " +
                     languages[p.listener] +
                     " translation is ready in this tab.",
                 );
               } catch {
-                N(
+                setNote(
                   "The language pack could not load. Check the network and available device memory, then retry.",
                 );
               } finally {
@@ -247,11 +247,11 @@ export function DeviceCheck() {
   const v = useRef<HTMLVideoElement>(null),
     active = useRef<MediaStream | null>(null),
     live = useRef(true);
-  const [note, N] = useState("Test a device before entering a room.");
-  const [on, S] = useState(false);
+  const [note, setNote] = useState("Test a device before entering a room.");
+  const [on, setOn] = useState(false);
   const ctx = useRef<AudioContext | null>(null),
     frame = useRef(0);
-  const [level, L] = useState(0);
+  const [level, setLevel] = useState(0);
   function stop() {
     active.current?.getTracks().forEach((t) => t.stop());
     active.current = null;
@@ -269,8 +269,8 @@ export function DeviceCheck() {
   }, []);
   async function test(kind: "camera" | "mic") {
     stop();
-    S(false);
-    L(0);
+    setOn(false);
+    setLevel(0);
     try {
       const stream = await navigator.mediaDevices.getUserMedia(
         kind === "camera" ? { video: true } : { audio: true },
@@ -280,7 +280,7 @@ export function DeviceCheck() {
         return;
       }
       active.current = stream;
-      S(true);
+      setOn(true);
       if (kind === "camera" && v.current) v.current.srcObject = stream;
       if (kind === "mic") {
         const a = new AudioContext();
@@ -290,18 +290,18 @@ export function DeviceCheck() {
         const arr = new Uint8Array(n.fftSize);
         function sample() {
           n.getByteTimeDomainData(arr);
-          L(Math.min(100, Math.max(...arr.map((x) => Math.abs(x - 128))) * 3));
+          setLevel(Math.min(100, Math.max(...arr.map((x) => Math.abs(x - 128))) * 3));
           frame.current = requestAnimationFrame(sample);
         }
         sample();
       }
-      N(
+      setNote(
         kind === "camera"
           ? "Camera preview is on."
           : "Microphone is on. Speak to test the level.",
       );
     } catch {
-      N("Device unavailable. Check browser permissions and try again.");
+      setNote("Device unavailable. Check browser permissions and try again.");
     }
   }
   return (
@@ -325,9 +325,9 @@ export function DeviceCheck() {
           <button
             onClick={() => {
               stop();
-              S(false);
-              L(0);
-              N("Device test stopped.");
+              setOn(false);
+              setLevel(0);
+              setNote("Device test stopped.");
             }}
           >
             Stop
