@@ -1,16 +1,17 @@
+import { LanguageWorker } from "./local-translator";
 import { meetingFetch } from "./transport";
 
 export const basePrefs = {
   name: "",
   speaker: "en",
   listener: "hi",
+  captionLanguage: "hi",
   sign: "ISL",
   mode: "Speech",
   captions: true,
   large: false,
   contrast: false,
-  voice: false,
-  original: true,
+  voice: true,
   speed: "1",
   exportText: false,
 };
@@ -113,17 +114,6 @@ interface LocalTranslator {
   translate: (s: string) => Promise<string>;
 }
 const models = new Map<string, LocalTranslator>();
-export async function enableTranslation(source: string, target: string) {
-  if (source === target) return "Speaking and listening languages match.";
-  const T = (window as any).Translator;
-  if (!T)
-    return "Built-in translation is unavailable here. Hindi–English quick phrases still work.";
-  const opts = { sourceLanguage: source, targetLanguage: target };
-  if ((await T.availability(opts)) === "unavailable")
-    return "This language pair is unavailable on this device.";
-  models.set(source + ":" + target, await T.create(opts));
-  return "Device translation is ready.";
-}
 export async function translate(s: string, from: string, to: string) {
   if (from === to) return "";
   let model = models.get(from + ":" + to);
@@ -150,11 +140,25 @@ export async function translate(s: string, from: string, to: string) {
   }
   return "";
 }
-export { speak, unlockAudio, cancelSpeech } from "./voice";
-export async function installLanguagePack(source: string, target: string) {
-  const { loadLocalTranslator } = await import("./local-translator");
-  models.set(source + ":" + target, await loadLocalTranslator(source, target));
+const languageWorker = new LanguageWorker();
+const pendingTranslations = new Map<string, Promise<string>>();
+
+// Chat keeps its existing lightweight translation. Speech also loads a local
+// model when an installed browser translator cannot handle the language pair.
+export function speechText(text: string, from: string, to: string) {
+  if (from === to) return Promise.resolve(text);
+  const key = JSON.stringify([text, from, to]);
+  let result = pendingTranslations.get(key);
+  if (!result) {
+    result = translate(text, from, to).then(value =>
+      value || languageWorker.run({ type: "translate", text, from, to })
+    ).finally(() => pendingTranslations.delete(key));
+    pendingTranslations.set(key, result);
+  }
+  return result;
 }
+export function closeLanguageModels() { languageWorker.close(); }
+export { speak, unlockAudio, cancelSpeech } from "./voice";
 export function signFor(text: string) {
   return phrases.find(
     (p) => p[2] && p.slice(0, 2).some((s) => normalize(s) === normalize(text)),

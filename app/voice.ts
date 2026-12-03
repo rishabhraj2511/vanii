@@ -31,6 +31,7 @@ let source: AudioBufferSourceNode | undefined;
 let generation = 0;
 let queue: Promise<void> = Promise.resolve();
 let stopCurrent: (() => void) | undefined;
+export function meetingAudio() { return context; }
 export function unlockAudio() {
   if (!context && window.AudioContext) context = new AudioContext();
   if (context?.state === "suspended") void context.resume().catch(() => {});

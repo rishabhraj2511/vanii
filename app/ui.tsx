@@ -12,8 +12,6 @@ import {
 import {
   Prefs,
   languages,
-  enableTranslation,
-  installLanguagePack,
   speak,
   unlockAudio,
   cancelSpeech,
@@ -64,10 +62,8 @@ export function Modal({
 }
 export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
   const [note, setNote] = useState("");
-  const [source, setSource] = useState(p.listener === "en" ? "hi" : "en");
-  const [downloading, setDownloading] = useState(false);
   const field = (
-    key: "speaker" | "listener" | "sign" | "mode" | "speed",
+    key: "speaker" | "listener" | "captionLanguage" | "sign" | "mode" | "speed",
     label: string,
     items: Record<string, string>,
   ) => (
@@ -75,7 +71,10 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
       {label}
       <select
         value={p[key]}
-        onChange={(e) => set({ ...p, [key]: e.target.value })}
+        onChange={(e) => {
+          if (key === "listener") unlockAudio();
+          set({ ...p, [key]: e.target.value, ...(key === "listener" ? { voice: true } : {}) });
+        }}
       >
         {Object.entries(items).map(([k, v]) => (
           <option key={k} value={k}>
@@ -90,6 +89,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
       <div className="fields">
         {field("speaker", "Speaking language", languages)}
         {field("listener", "Listening language", languages)}
+        {field("captionLanguage", "Caption language", languages)}
         {field("sign", "Sign language", {
           ISL: "Indian Sign Language",
           ASL: "American Sign Language",
@@ -104,20 +104,14 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
       </div>
       <div className="audio-choice">
         <label>
-          <input
-            type="checkbox"
-            checked={p.voice}
-            onChange={(e) => {
-              unlockAudio();
-              cancelSpeech();
-              set({
-                ...p,
-                voice: e.target.checked,
-                original: !e.target.checked,
-              });
-            }}
-          />
-          Hear captions in {languages[p.listener]}
+          Meeting audio
+          <select value={p.voice ? "translated" : "original"} onChange={e => {
+            unlockAudio(); cancelSpeech();
+            set({ ...p, voice: e.target.value === "translated" });
+          }}>
+            <option value="translated">Listen in {languages[p.listener]}</option>
+            <option value="original">Original voices</option>
+          </select>
         </label>
         <button
           className="subbtn"
@@ -142,8 +136,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         </button>
       </div>
       <small className="note">
-        Playback uses a matching device voice or loads a voice from Vanii. Each
-        speaker can enable speech captions in the room.
+        Turning on your mic starts automatic captions. Language models may download on first use.
       </small>
       <details>
         <summary>Caption and audio preferences</summary>
@@ -154,7 +147,6 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
               ["large", "Larger captions"],
               ["contrast", "High-contrast captions"],
 
-              ["original", "Play original audio"],
               [
                 "exportText",
                 "Allow my new group messages and captions in meeting reports",
@@ -177,66 +169,6 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
           "1.25": "Faster · 1.25×",
         })}
       </details>
-      <label>
-        Translate incoming speech from
-        <select value={source} onChange={(e) => setSource(e.target.value)}>
-          {Object.entries(languages).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        className="subbtn"
-        type="button"
-        onClick={async () => {
-          setNote("Checking language pair…");
-          try {
-            setNote(await enableTranslation(source, p.listener));
-          } catch {
-            setNote("Translation model unavailable. Quick phrases still work.");
-          }
-        }}
-      >
-        <Languages size={16} />
-        Enable device translation
-      </button>
-      {source !== p.listener &&
-        [source, p.listener].every((lang) => ["en", "hi"].includes(lang)) && (
-          <button
-            className="subbtn"
-            type="button"
-            disabled={downloading}
-            onClick={async () => {
-              setDownloading(true);
-              setNote("Preparing the translation model. Keep this tab open…");
-              try {
-                await installLanguagePack(source, p.listener);
-                setNote(
-                  languages[source] +
-                    " to " +
-                    languages[p.listener] +
-                    " translation is ready in this tab.",
-                );
-              } catch {
-                setNote(
-                  "The language pack could not load. Check the network and available device memory, then retry.",
-                );
-              } finally {
-                setDownloading(false);
-              }
-            }}
-          >
-            {downloading
-              ? "Preparing language pack…"
-              : "Load " +
-                languages[source] +
-                " → " +
-                languages[p.listener] +
-                " pack (about 120 MB)"}
-          </button>
-        )}
       <small className="note" role="status">
         {note}
       </small>

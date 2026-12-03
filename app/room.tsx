@@ -28,13 +28,18 @@ import {
   Message,
   Prefs,
   Session,
-  phrases,
+  speechText,
+  closeLanguageModels,
   signFor,
   speak,
   unlockAudio,
   cancelSpeech,
   translate,
 } from "./studio";
+import { captureSpeech } from "./speech-capture";
+import { MeetingAudio } from "./meeting-audio";
+import { meetingAudio } from "./voice";
+import { useCaptions } from "./use-captions";
 import { MeetingMedia } from "./rtc";
 import { meetingFetch } from "./transport";
 import { invitation } from "./schedule-data";
@@ -48,7 +53,6 @@ function Tile({
   raised,
   pinned,
   pin,
-  muted,
 }: {
   name: string;
   stream?: MediaStream | null;
@@ -57,7 +61,6 @@ function Tile({
   raised: boolean;
   pinned: boolean;
   pin: () => void;
-  muted: boolean;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -69,7 +72,7 @@ function Tile({
   return (
     <div className={"tile " + (pinned ? "pinned" : "")}>
       <div className="initial">{name.slice(0, 1).toUpperCase()}</div>
-      <video autoPlay playsInline muted={local || muted} ref={video} />
+      <video autoPlay playsInline muted ref={video} />
       {frame && (
         <img
           className="screen-frame"
@@ -123,18 +126,20 @@ export function Room({
   const [notice, setNotice] = useState("");
   const [reaction, setReaction] = useState("");
   const [spoken, setSpoken] = useState("");
-  const [recognizing, setRecognizing] = useState(false);
+  const [micStatus, setMicStatus] = useState("");
+  const [blockedAudio, setBlockedAudio] = useState(false);
+  const captionText = useCaptions(messages, p.captionLanguage);
   const [caption, setCaption] = useState<Message | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [focusView, setFocusView] = useState(false);
+  const voiceEpoch = useRef(0);
+  const roomAudio = useRef<MeetingAudio | null>(null);
   const media = useRef<MeetingMedia | null>(null),
     pref = useRef(p),
     started = useRef(Date.now()),
     seen = useRef(new Set([s.id])),
     finished = useRef(false),
-    rec = useRef<any>(null),
-    restart = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     callback = useRef(onDone),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
     feed = useRef<HTMLDivElement>(null),
@@ -154,7 +159,8 @@ export function Room({
       duration: Math.max(1, Math.round((Date.now() - started.current) / 60000)),
       time: started.current,
       people: seen.current.size,
-      records: shared.current.filter((x) => x.exportable),
+      records: shared.current.filter((x) => x.exportable).map(x => ({ ...x,
+        translated: x.kind === "caption" && x.lang !== p.captionLanguage ? captionText(x) || "" : x.translated })),
     });
   }
   useEffect(() => {
@@ -162,18 +168,28 @@ export function Room({
       timeout: ReturnType<typeof setTimeout>,
       cursor = s.cursor,
       screenSince = 0;
+    const audio = new MeetingAudio(() => pref.current, post, msg => { if (alive) setNotice(msg); });
+    roomAudio.current = audio;
+    const context = meetingAudio();
+    const checkAudio = () => setBlockedAudio(!context || context.state !== "running");
+    checkAudio();
+    context?.addEventListener("statechange", checkAudio);
     const rtc = new MeetingMedia(
       s.id,
       (to, data) => post("signal", { target: to, data }),
-      (id, stream) => {
-        if (alive) setStreams((prev) => ({ ...prev, [id]: stream }));
+      (id, stream, connected) => {
+        if (alive) {
+          audio.direct(id, stream, connected);
+          setStreams((prev) => ({ ...prev, [id]: stream }));
+        }
       },
       (msg) => {
         if (alive) setNotice(msg);
       },
     );
     media.current = rtc;
-    let deliveries = Promise.resolve();
+    let voices = Promise.resolve();
+    let chatDeliveries = Promise.resolve();
     async function poll() {
       try {
         const data = await post("poll", { cursor, screenSince });
@@ -209,13 +225,15 @@ export function Room({
             setStreams((prev) => ({ ...prev, [id]: null }));
           }
         }
+        audio.retain(ids);
+        void audio.announce([...ids].filter(id => id !== s.id)).catch(() => {});
         for (const m of data.members) {
           seen.current.add(m.id);
-          if (m.id !== s.id && s.id > m.id && !rtc.peers.has(m.id)) {
+          if (m.id !== s.id && s.id > m.id) {
             try {
               await rtc.peer(m.id, true);
             } catch {
-              setNotice("Video connection unavailable. You can still use chat.");
+              setNotice("Direct media is unavailable. Vanii will try the audio relay.");
             }
           }
         }
@@ -223,6 +241,14 @@ export function Room({
           if (!alive) return;
           const body = JSON.parse(e.body);
           cursor = e.id;
+          if (e.kind === "audio") {
+            if (ids.has(e.sender)) await audio.receive(e.sender, body).catch(() => {});
+            continue;
+          }
+          if (e.kind === "signal" && body.voiceProfile) {
+            if (ids.has(e.sender)) await audio.profile(e.sender, body.voiceProfile).catch(() => {});
+            continue;
+          }
           if (e.kind === "signal") {
             if (ids.has(e.sender)) {
               try {
@@ -242,62 +268,37 @@ export function Room({
             continue;
           }
           const q = pref.current;
-          const translation = translate(body.text, body.lang, q.listener);
-          deliveries = deliveries
-            .then(async () => {
-              const translated = await translation;
-              if (!alive) return;
-              const item = {
-                id: e.id,
-                kind: e.kind,
-                name: e.name,
-                sender: e.sender,
-                text: body.text,
-                lang: body.lang,
-                translated,
-                time: e.created,
-                exportable: body.exportable === true,
-              };
-              if (item.exportable) shared.current.push(item);
-              setMessages((prev) => [...prev.slice(-299), item]);
-              if (e.kind !== "caption") return;
-              setCaption(item);
-              if (
-                e.sender === s.id ||
-                !pref.current.voice ||
-                q.listener !== pref.current.listener
-              )
-                return;
-              if (!translated && body.lang !== q.listener) {
-                setNotice(
-                  "No translation from " +
-                    (languages[body.lang] || body.lang) +
-                    " to " +
-                    languages[q.listener] +
-                    ". Open Languages to enable this pair or switch to original audio.",
-                );
-                return;
-              }
-              void speak(
-                translated || body.text,
-                q.listener,
-                pref.current.speed,
-              )
-                .then(() => {
-                  if (
-                    alive &&
-                    pref.current.voice &&
-                    q.listener === pref.current.listener
-                  )
-                    setSpoken(e.name + " · Played in " + languages[q.listener]);
-                })
-                .catch((e) => {
-                  if (alive) setNotice(e.message);
-                });
-            })
-            .catch(() => {
-              if (alive) setNotice("A caption could not be processed.");
+          const item: Message = { id: e.id, kind: e.kind, name: e.name, sender: e.sender,
+            text: body.text, lang: body.lang, translated: "", time: e.created, exportable: body.exportable === true };
+          if (item.exportable) shared.current.push(item);
+          if (e.kind === "chat") {
+            const result = translate(item.text, item.lang, q.listener).catch(() => "");
+            chatDeliveries = chatDeliveries.then(async () => {
+              item.translated = await result;
+              if (alive) setMessages(prev => [...prev.slice(-299), item]);
             });
+            continue;
+          }
+          if (e.kind !== "caption") continue;
+          setMessages(prev => [...prev.slice(-299), item]);
+          setCaption(item);
+          if (e.sender === s.id || !q.voice || audio.usesOriginal(e.sender)) continue;
+          const target = q.listener;
+          const epoch = voiceEpoch.current;
+          setSpoken("Preparing " + languages[target] + " audio for " + e.name + "…");
+          const voiceText = speechText(item.text, item.lang, target).then(
+            value => ({ ok: true as const, value }), () => ({ ok: false as const }));
+          const stillListening = () => alive && epoch === voiceEpoch.current && pref.current.voice && pref.current.listener === target &&
+            !audio.usesOriginal(e.sender);
+          voices = voices.then(async () => {
+            if (!stillListening()) return;
+            const result = await voiceText;
+            if (!stillListening()) return;
+            if (!result.ok) throw Error("Voice translation could not load for " + languages[target] + ". Check your connection or choose Original voices.");
+            await speak(result.value, target, pref.current.speed);
+            if (stillListening()) setSpoken(e.name + " · Played in " + languages[target]);
+          }).catch(error => { if (stillListening()) { setSpoken(""); setNotice(error.message); } });
+
         }
       } catch (e) {
         if (!alive) return;
@@ -307,7 +308,7 @@ export function Room({
         }
         setWaiting(true);
       }
-      if (alive) timeout = setTimeout(poll, 1250);
+      if (alive) timeout = setTimeout(poll, 650);
     }
     void poll();
     function pagehide() {
@@ -326,8 +327,9 @@ export function Room({
       window.removeEventListener("pagehide", pagehide);
       rtc.close();
       media.current = null;
-      stopRecognition();
-      cancelSpeech();
+      context?.removeEventListener("statechange", checkAudio);
+      audio.close(); roomAudio.current = null;
+      cancelSpeech(); closeLanguageModels();
     };
   }, [s.id]);
   useEffect(() => {
@@ -335,11 +337,20 @@ export function Room({
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [messages.length, panel]);
   useEffect(() => {
-    stopRecognition();
-  }, [p.speaker]);
+    const track = media.current?.audio;
+    const audio = roomAudio.current;
+    if (!flags.audio || !track || !audio) { setMicStatus(""); return; }
+    setMicStatus("Starting automatic captions…");
+    const stop = captureSpeech(track, p.speaker, line => {
+      void action("caption", { text: line, lang: p.speaker });
+    }, setMicStatus, frame => audio.capture(frame));
+    return () => { stop(); audio.resetCapture(); };
+  }, [flags.audio, p.speaker, s.id]);
   useEffect(() => {
+    voiceEpoch.current++;
     cancelSpeech();
     setSpoken("");
+    roomAudio.current?.refresh();
   }, [p.listener, p.voice]);
   useEffect(() => {
     const track = media.current?.screen;
@@ -353,9 +364,9 @@ export function Room({
     if (!r.screen) setUsingRelay(false);
     const t = r.screen || r.camera;
     setLocal(t ? new MediaStream([t]) : null);
-    if (!r.audio) stopRecognition();
   };
   async function device(type: "audio" | "camera" | "screen") {
+    unlockAudio();
     setBusy(true);
     try {
       await media.current?.toggle(type, refresh);
@@ -376,94 +387,14 @@ export function Room({
       return false;
     }
   }
-  function stopRecognition() {
-    clearTimeout(restart.current);
-    const previous = rec.current;
-    rec.current = null;
-    if (previous) {
-      previous.onend = null;
-      previous.onerror = null;
-      previous.onresult = null;
-      previous.abort();
-    }
-    setRecognizing(false);
-  }
-  async function recognition() {
-    if (rec.current) {
-      stopRecognition();
-      return;
-    }
-    const Speech =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-    if (!Speech) {
-      setModal("");
-      setNotice(
-        "Speech captions are unavailable in this browser. Send a typed caption below.",
-      );
-      return;
-    }
-    if (!media.current?.audio) {
-      try {
-        await media.current?.toggle("audio", refresh);
-        refresh();
-      } catch {
-        setNotice("Microphone access is required for speech captions.");
-        setModal("");
-        return;
-      }
-    }
-    if (!media.current?.audio) return;
-    const r = new Speech();
-    r.lang = p.speaker;
-    r.continuous = true;
-    r.interimResults = false;
-    r.onresult = (e: any) => {
-      for (let i = e.resultIndex; i < e.results.length; i++)
-        if (e.results[i].isFinal)
-          void action("caption", {
-            text: e.results[i][0].transcript,
-            lang: r.lang,
-          });
-    };
-    r.onend = () => {
-      if (rec.current !== r || !media.current?.audio) return;
-      restart.current = setTimeout(() => {
-        if (rec.current !== r) return;
-        try {
-          r.start();
-        } catch {
-          stopRecognition();
-          setNotice("Speech captions paused. Start them again to continue.");
-        }
-      }, 350);
-    };
-    r.onerror = (event: { error: string }) => {
-      if (event.error === "no-speech") return;
-      stopRecognition();
-      setNotice(
-        "Speech recognition stopped (" +
-          event.error +
-          "). Check your microphone or send a typed caption.",
-      );
-    };
-    try {
-      r.start();
-      rec.current = r;
-      setRecognizing(true);
-      setModal("");
-    } catch {
-      setNotice("Speech recognition could not start.");
-    }
-  }
   const hand = !!members.find((m) => m.id === s.id)?.hand;
-  async function send(kind: string, value = text) {
+  async function sendChat(value = text) {
     if (!value.trim()) return;
     if (
-      await action(kind, {
+      await action("chat", {
         text: value,
         lang: p.speaker,
-        target: kind === "chat" ? recipient : "",
+        target: recipient,
       })
     )
       setText("");
@@ -553,7 +484,6 @@ export function Room({
                     stream={m.id === s.id ? local : streams[m.id]}
                     frame={frames[m.id]}
                     raised={!!m.hand}
-                    muted={!p.original}
                     pinned={pinned === m.id}
                     pin={() => setPinned(pinned === m.id ? "" : m.id)}
                   />
@@ -589,11 +519,10 @@ export function Room({
                 aria-live="polite"
               >
                 <small>
-                  {caption.name} · {languages[caption.lang]}
-                  {caption.translated ? " → " + languages[p.listener] : ""}
+                  {caption.name} · {languages[p.captionLanguage]}
                 </small>
-                <strong>{caption.translated || caption.text}</strong>
-                {caption.translated && <span>{caption.text}</span>}
+                <strong lang={p.captionLanguage}>{captionText(caption) ?? "Translating…"}</strong>
+                {captionText(caption) === "" && <span>Caption translation unavailable</span>}
               </div>
             )}
             {p.voice && spoken && (
@@ -648,35 +577,17 @@ export function Room({
               </button>
             </div>
             <div className="actions">
-              <button
-                onClick={() =>
-                  recognizing ? recognition() : setModal("Share speech captions")
-                }
-              >
-                <Captions size={17} />
-                {recognizing ? "Stop speech captions" : "Share speech captions"}
+              <span role="status"><Captions size={16} /> {flags.audio ? micStatus : "Mic off · Unmute to share automatic captions"}</span>
+              {blockedAudio && <button onClick={async () => {
+                unlockAudio();
+                await meetingAudio()?.resume().catch(() => {});
+                roomAudio.current?.refresh();
+                setBlockedAudio(meetingAudio()?.state !== "running");
+              }}>Enable meeting audio</button>}
+              <button onClick={() => setModal("My preferences")}>
+                <Languages size={16} /> {p.voice ? "Listening in " + languages[p.listener] : "Original voices"}
+                {" · Captions in " + languages[p.captionLanguage]}
               </button>
-              <button
-                aria-pressed={p.voice}
-                onClick={() => {
-                  unlockAudio();
-                  cancelSpeech();
-                  setPrefs({ ...p, voice: !p.voice, original: p.voice });
-                  setNotice(
-                    p.voice
-                      ? "Original audio enabled."
-                      : "Listening in " +
-                          languages[p.listener] +
-                          ". Other speakers must share speech captions.",
-                  );
-                }}
-              >
-                <Languages size={17} />
-                {p.voice
-                  ? "Hear original audio"
-                  : "Hear " + languages[p.listener]}
-              </button>
-              <button onClick={() => setModal("Quick phrases")}>Quick phrases</button>
             </div>
           </section>
           <aside className="side" hidden={focusView}>
@@ -759,7 +670,7 @@ export function Room({
                       <p>
                         {panel === "Chat"
                           ? "Send the first message."
-                          : "Spoken and typed captions appear here."}
+                          : "When someone speaks with their mic on, their captions appear here in " + languages[p.captionLanguage] + "."}
                       </p>
                     </div>
                   )}
@@ -772,8 +683,10 @@ export function Room({
                           minute: "2-digit",
                         })}
                       </small>
-                      <strong>{m.translated || m.text}</strong>
-                      {m.translated ? (
+                      {m.kind === "caption" ? <strong lang={p.captionLanguage}>
+                        {captionText(m) === "" ? "Caption translation unavailable" : captionText(m) ?? "Translating…"}
+                      </strong> : <strong>{m.translated || m.text}</strong>}
+                      {m.kind === "caption" ? null : m.translated ? (
                         <span>{m.text}</span>
                       ) : (
                         m.lang !== p.listener && (
@@ -794,13 +707,12 @@ export function Room({
                     </div>
                   ))}
                 </div>
-                <form
+                {panel === "Chat" && <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void send(panel === "Chat" ? "chat" : "caption");
+                    void sendChat();
                   }}
                 >
-                  {panel === "Chat" && (
                     <label>
                       Recipient
                       <select
@@ -817,25 +729,20 @@ export function Room({
                           ))}
                       </select>
                     </label>
-                  )}
                   <label>
-                    {panel === "Chat" ? "Message" : "Typed caption"}
+                    Message
                     <textarea
                       maxLength={2000}
                       value={text}
                       onChange={(e) => setText(e.target.value)}
-                      placeholder={
-                        panel === "Chat"
-                          ? "Write a message…"
-                          : "Type what was said or signed…"
-                      }
+                      placeholder="Write a message…"
                     />
                   </label>
                   <button className="primary" disabled={!text.trim()}>
                     <Send size={16} />
                     Send
                   </button>
-                </form>
+                </form>}
               </>
             )}
           </aside>
@@ -865,49 +772,6 @@ export function Room({
                 </button>
               ))}
             </div>
-          )}
-          {modal === "Share speech captions" && (
-            <>
-              <p>
-                Your browser may send microphone audio to its speech service.
-                Final captions in {languages[p.speaker]} will be shared with
-                everyone in this room. Each listener can hear them in their
-                preferred language when translation is available.
-              </p>
-              <button className="primary" onClick={recognition}>
-                Start captioning my speech
-              </button>
-              {!flags.audio && (
-                <p>Starting captions will also turn on your microphone.</p>
-              )}
-            </>
-          )}
-          {modal === "Quick phrases" && (
-            <>
-              <p>
-                Send a common phrase as a caption. Available in Hindi and
-                English.
-              </p>
-              <div className="signlist">
-                {phrases.map((v) => (
-                  <button
-                    key={v[0]}
-                    onClick={async () => {
-                      if (
-                        await action("caption", {
-                          text: v[p.speaker === "hi" ? 1 : 0],
-                          lang: p.speaker === "hi" ? "hi" : "en",
-                        })
-                      )
-                        setModal("");
-                    }}
-                  >
-                    {v[0]}
-                    <small>{v[1]}</small>
-                  </button>
-                ))}
-              </div>
-            </>
           )}
           {modal === "Leave meeting" && (
             <>

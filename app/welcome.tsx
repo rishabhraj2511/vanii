@@ -7,7 +7,7 @@ const features = [
   {
     icon: Captions,
     title: "Follow live captions",
-    description: "Read along with speech captions. Choose a listening language for supported translations.",
+    description: "Read along with speech captions. Choose your caption language independently of the audio.",
   },
   {
     icon: MonitorUp,
@@ -79,7 +79,7 @@ export function Welcome({ invited, children }: { invited: boolean; children: Rea
               </details>
               <details>
                 <summary>How do I set my languages?</summary>
-                <p>Open <strong>My preferences</strong> in the workspace. Pick the language you speak and the one you want to hear. Each speaker can turn on captions in the room. Translation availability depends on the browser and language pair.</p>
+                <p>Open <strong>My preferences</strong> in the workspace. Choose the language you speak, the language you want to hear and the language you want to read. Captions start when a participant turns on their microphone.</p>
               </details>
               <details>
                 <summary>Can I check my devices first?</summary>

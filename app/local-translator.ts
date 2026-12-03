@@ -1,87 +1,37 @@
-// OPUS-MT models by Helsinki-NLP (Apache-2.0), converted to ONNX by Xenova.
-// A listener explicitly installs one direction. Captions only enter the local
-// inference call; remote requests fetch versioned runtime and model assets.
-const runtimeUrl =
-  "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js";
+// Separate workers keep translation downloads from blocking microphone transcription.
+export class LanguageWorker {
+  private worker?: Worker;
+  private requests = new Set<(reason: Error) => void>();
 
-const languagePacks = {
-  "en-hi": {
-    id: "Xenova/opus-mt-en-hi",
-    revision: "7aad72006a1588a9c3485ed6203aed99eebbc872",
-  },
-  "hi-en": {
-    id: "Xenova/opus-mt-hi-en",
-    revision: "99853100ed9d932987a6816e8cf7b1b6742a6116",
-  },
-} as const;
-
-type PackKey = keyof typeof languagePacks;
-type LocalTranslator = { translate: (text: string) => Promise<string> };
-type TranslationPipeline = (
-  text: string,
-  options: { max_new_tokens: number; num_beams: number },
-) => Promise<Array<{ translation_text: string }>>;
-type Runtime = {
-  env: {
-    allowLocalModels: boolean;
-    backends: { onnx: { wasm: { numThreads: number; proxy: boolean } } };
-  };
-  pipeline: (
-    task: "translation",
-    model: string,
-    options: { device: "wasm"; dtype: "q8"; revision: string },
-  ) => Promise<TranslationPipeline>;
-};
-
-function isPackKey(key: string): key is PackKey {
-  return Object.hasOwn(languagePacks, key);
-}
-
-export function supportsLocalTranslation(from: string, to: string) {
-  return isPackKey(from + "-" + to);
-}
-
-async function install(key: PackKey): Promise<LocalTranslator> {
-  const runtime: Runtime = await import(/* @vite-ignore */ runtimeUrl);
-  runtime.env.allowLocalModels = false;
-  // Works on pages without cross-origin isolation / SharedArrayBuffer.
-  runtime.env.backends.onnx.wasm.numThreads = 1;
-  const pack = languagePacks[key];
-  const run = await runtime.pipeline("translation", pack.id, {
-    device: "wasm",
-    dtype: "q8",
-    revision: pack.revision,
-  });
-  let previous: Promise<unknown> = Promise.resolve();
-  return {
-    translate(text) {
-      const inference = previous.then(async () => {
-        const [result] = await run(text, { max_new_tokens: 256, num_beams: 2 });
-        if (!result?.translation_text.trim())
-          throw Error("No translation returned.");
-        return result.translation_text;
-      });
-      previous = inference.catch(() => {});
-      return inference;
-    },
-  };
-}
-
-const installed = new Map<PackKey, Promise<LocalTranslator>>();
-
-/** Call from an explicit download/enable action, never from a room poll. */
-export async function loadLocalTranslator(from: string, to: string) {
-  const key = from + "-" + to;
-  if (typeof window === "undefined" || !isPackKey(key)) {
-    throw Error("No language pack for this pair.");
-  }
-  let pending = installed.get(key);
-  if (!pending) {
-    pending = install(key).catch((error: unknown) => {
-      installed.delete(key);
-      throw error;
+  run(data: Record<string, unknown>, transfer: Transferable[] = []): Promise<string> {
+    if (!this.worker) {
+      this.worker = new Worker("./language-worker.js", { type: "module" });
+      this.worker.onerror = () => this.close();
+    }
+    const worker = this.worker;
+    return new Promise((resolve, reject) => {
+      const { port1, port2 } = new MessageChannel();
+      const fail = (reason: Error) => { finish(); reject(reason); };
+      const finish = () => {
+        clearTimeout(timer);
+        this.requests.delete(fail);
+        port1.close();
+      };
+      const timer = setTimeout(() => this.close(), 180000);
+      this.requests.add(fail);
+      port1.onmessage = ({ data }) => {
+        finish();
+        if (data.error) reject(Error(data.error));
+        else resolve(data.text);
+      };
+      try { worker.postMessage(data, [port2, ...transfer]); }
+      catch { fail(Error("Language processing could not start.")); }
     });
-    installed.set(key, pending);
   }
-  return pending;
+
+  close() {
+    this.worker?.terminate();
+    this.worker = undefined;
+    for (const fail of this.requests) fail(Error("The language model could not load on this device."));
+  }
 }

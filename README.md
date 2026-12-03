@@ -1,6 +1,6 @@
 # Vanii Meeting Studio
 
-Vanii is a browser-based meeting space for people who speak, type or sign. Each participant chooses their speaking and listening languages, caption settings and audio preferences.
+Vanii is a browser-based meeting space for people who speak, type or sign. Each participant chooses a speaking language, a listening language and a caption language.
 
 **[Open Vanii](https://rishabhraj2511.github.io/vanii/)**
 
@@ -8,7 +8,7 @@ Vanii is a browser-based meeting space for people who speak, type or sign. Each 
 
 1. Sign in with Google. Choose **Start a meeting** to create a room, **Join with a code** to use an invitation, or **Schedule a meeting** to reserve a time.
 2. Set your display name. Open **Language & accessibility** to choose how you speak and how you want to follow other people.
-3. Share the invitation. In the room, turn on your mic or camera when you are ready. Use the chat, enable speech captions, share your screen or pin a signer.
+3. Share the invitation. In the room, turn on your mic or camera when you are ready. Turning on the mic starts automatic speech captions. For example, choose English for listening and Hindi for captions to hear English and read Hindi. Chat stays in its own tab.
 
 Rooms support up to eight participants. For a scheduled call, the host starts the room before others join. Scheduled times display in each participant’s local time zone.
 
@@ -49,6 +49,6 @@ Open the address printed by the dev server. To test Google sign-in locally, the 
 
 ## Browser support and privacy
 
-- **Media.** Camera, microphone and screen sharing require browser permission. The room starts with the mic and camera off. WebRTC currently uses STUN. On restrictive networks, chat and the optional low-frame-rate screen relay are available.
-- **Languages.** Live recognition, translation and read-aloud depend on browser support, available models and voices. Hindi–English quick phrases are bundled. An optional model supports translation in either direction for that pair. Signing participants can pin video and use ISL dictionary links.
-- **Meeting data.** Vanii does not record audio or video. The browser may use its speech service for recognition. Ending a room clears room data. Rooms also expire after 12 hours and expired data is purged on the next create or join. Reports include opted-in group text and captions. Direct messages are excluded. Meeting history is stored on the device.
+- **Media.** Camera, microphone and screen sharing require browser permission. The room starts with the mic and camera off. Direct calls use WebRTC. When a direct connection is unavailable, short encrypted audio packets can travel via the meeting service. Only the receiving participant has the matching decryption key. Screen sharing also has an optional low-frame-rate relay.
+- **Languages.** Speech recognition uses the browser speech service or downloads Whisper Tiny to transcribe on-device. Translation uses an installed browser translator, bundled Hindi–English phrases or OPUS-MT language models downloaded on demand. The first download requires an internet connection and available device memory. Original voices play directly when the speaking and listening languages match. Other speech is read aloud in the selected listening language. Signing participants can pin video and use ISL dictionary links.
+- **Meeting data.** Vanii does not create meeting recordings. The audio relay delivers only recent packets and clears expired packets during polling. The browser may use its speech service for recognition. Ending a room clears room data. Rooms also expire after 12 hours and expired data is purged on the next create or join. Reports include opted-in group text and captions. Direct messages are excluded. Meeting history is stored on the device.
