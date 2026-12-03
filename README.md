@@ -1,10 +1,38 @@
-# Vanii meeting studio
+# Vanii Meeting Studio
 
-A browser-based multilingual meeting workspace built with React, Vinext, Cloudflare Workers and D1. The first release focuses on small meetings with independently selected speech, text and sign-language preferences.
+Vanii is a browser-based meeting space for people who speak, type or sign. Each participant chooses their speaking and listening languages, caption settings and audio preferences.
 
-## Running locally
+**[Open Vanii](https://rishabhraj2511.github.io/vanii/)**
 
-Use Node 22.13 or later and install dependencies with the provided installation helper or `npm ci`. Run `npm run build` to produce the Worker configuration. Apply the D1 migrations in filename order before opening a room. On an existing development database apply only pending migrations.
+## Your first meeting
+
+1. Sign in with Google. Choose **Start a meeting** to create a room, **Join with a code** to use an invitation, or **Schedule a meeting** to reserve a time.
+2. Set your display name. Open **Language & accessibility** to choose how you speak and how you want to follow other people.
+3. Share the invitation. In the room, turn on your mic or camera when you are ready. Use the chat, enable speech captions, share your screen or pin a signer.
+
+Rooms support up to eight participants. For a scheduled call, the host starts the room before others join. Scheduled times display in each participant’s local time zone.
+
+## How the project fits together
+
+| Part | Where to look | What it does |
+| --- | --- | --- |
+| Public website | `app/welcome.tsx`, `app/welcome.css` | Introduces Vanii, answers first-call questions and presents Google sign-in. |
+| Meeting workspace | `app/page.tsx`, `app/schedule.tsx` | Handles invitations, upcoming meetings, preferences and device-local history. |
+| Meeting room | `app/room.tsx`, `app/rtc.ts`, `app/screen-relay.ts` | Connects audio, cameras and shared screens using WebRTC. |
+| Language tools | `app/studio.ts`, `app/local-translator.ts`, `app/voice.ts` | Provides captions, translation, quick phrases and spoken playback. |
+| Meeting service | `worker/`, `app/api/`, `db/`, `drizzle/` | Runs Google sessions, rooms and scheduling on Cloudflare Workers and D1. |
+| GitHub Pages | `github-pages/`, `scripts/build-pages.mjs` | Builds the public React frontend and connects it to the meeting service. |
+
+## Local development
+
+Use Node.js 22.13 or later. The GitHub Pages workflow uses Node 24.
+
+```sh
+npm ci --legacy-peer-deps
+npm run build
+```
+
+For a **new local database**, apply the migrations in filename order. On an existing database, apply only pending migrations.
 
 ```sh
 for migration in drizzle/*.sql; do
@@ -13,23 +41,14 @@ done
 npm run dev
 ```
 
-## GitHub Pages deployment
+Open the address printed by the dev server. To test Google sign-in locally, the Google web client must allow that exact origin. The client ID lives in `lib/google-identity.ts`.
 
-The private repository builds the React website with `npm run build:pages`. GitHub Actions publishes only the contents of `out/` to `https://rishabhraj2511.github.io/vanii/`. The meeting API and database run on the Vanii Worker. Set the repository Pages publishing source to GitHub Actions.
+## Publishing
 
-For Google sign-in, add `https://rishabhraj2511.github.io` and `https://vanii-meeting-studio.wholescone16.chatgpt.site` as authorized JavaScript origins on the configured Google web client. Use the External production audience for public access.
+`npm run build:pages` writes the static website to `out/` with the `/vanii/` base path. A push to `main` runs the Pages workflow and publishes the frontend. The meeting API and D1 database are deployed separately. The public frontend origin and service URL are defined in `lib/pages-origin.ts`.
 
-## Current behavior
+## Browser support and privacy
 
-- A room supports eight participants. The host can remove participants, lower hands, leave or end the room. Anyone can open the site and sign in with a verified Google account. Participants also need a meeting invitation.
-- Audio and video use WebRTC peer connections. Screen sharing replaces the outgoing camera track. Browser permission and a secure context are required. Only STUN is configured in this version. Networks requiring a TURN relay can use chat, captions and the optional low-frame-rate compatibility screen view. The latter temporarily stores the latest JPEG per presenter and clears it when sharing stops.
-- Speech recognition, arbitrary text translation, speech synthesis and on-device meeting summaries depend on browser capabilities, language models and installed voices. The listener can enable a supported browser language pair, or explicitly install an OPUS-MT Hindi–English model for either direction. Predefined Hindi–English phrases work without model downloads. The browser plays captions using a matching system voice or the bundled eSpeak NG engine. Each speaker selects their source language and enables speech captions. Untranslated text is identified as the original.
-- Signing participants can keep their camera visible, pin another signer or interpreter, and send captions. Common ISL terms include links to dictionary videos. ASL and BSL are saved preferences. Automatic sign recognition, sentence-level speech-to-sign animation and voice preservation remain future work.
-- Text and connection signals are stored temporarily for room delivery. Room deletion cascades to its participant and event records. Rooms expire after twelve hours and expired records are purged on the next join or creation. Vanii does not create meeting recordings. Speech recognition can involve the browser vendor’s service.
-- A participant can opt in to report export for their subsequent group messages and captions. Direct messages are excluded from reports. Reports are generated in the browser. Clearing history deletes device-local meeting metadata.
-- Organizers can schedule, edit, cancel, start and export calendar invitations. Stored time is UTC and displays in the local time zone.
-- Google Identity Services handles account selection. Add the public site origin to the web client's Authorized JavaScript origins in Google Auth Platform. Use an external audience in production for public sign-in. Vanii verifies each Google ID token and browser-bound single-use challenge, then issues a revocable seven-day session. The Worker site uses a secure HttpOnly cookie. The GitHub Pages frontend uses a tab-scoped bearer token, allowing it to work with third-party cookies blocked. Schedules associated with a previously linked Google account remain available. Preferences and meeting history are scoped to the signed-in account on each device.
-
-## Remaining work from the brief
-
-Validate conversational Hindi–English and ISL accuracy with speakers, Deaf signers and qualified interpreters. Add TURN, cross-network media testing, verified ISL recognition and avatar rendering, automatic spoken-language identification, broader validated language coverage, localized interfaces, waiting rooms, password-protected rooms, and cross-device profiles. Expand summaries, assignments, custom vocabulary and translation corrections as subsequent milestones.
+- **Media.** Camera, microphone and screen sharing require browser permission. The room starts with the mic and camera off. WebRTC currently uses STUN. On restrictive networks, chat and the optional low-frame-rate screen relay are available.
+- **Languages.** Live recognition, translation and read-aloud depend on browser support, available models and voices. Hindi–English quick phrases are bundled. An optional model supports translation in either direction for that pair. Signing participants can pin video and use ISL dictionary links.
+- **Meeting data.** Vanii does not record audio or video. The browser may use its speech service for recognition. Ending a room clears room data. Rooms also expire after 12 hours and expired data is purged on the next create or join. Reports include opted-in group text and captions. Direct messages are excluded. Meeting history is stored on the device.

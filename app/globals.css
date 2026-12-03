@@ -974,120 +974,9 @@ footer {
 .wrap {
   padding-top: 26px;
 }
-.studio-hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(28px, 4vw, 78px);
-  padding: clamp(28px, 3.5vw, 48px) clamp(28px, 4.2vw, 66px);
-  border: 1px solid #e1dce9;
-  border-radius: 23px;
-  background:
-    radial-gradient(ellipse at 89% 88%, #d5c3f0 0, transparent 39%),
-    linear-gradient(115deg, #f8f6fb 4%, #efeaf7 57%, #e6def1);
-}
-.studio-hero::after {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 45%;
-  pointer-events: none;
-  opacity: 0.34;
-  background-image: radial-gradient(#aa91bd 0.8px, transparent 1px);
-  background-size: 13px 13px;
-  mask-image: linear-gradient(120deg, transparent, #000);
-}
-.studio-intro {
-  position: relative;
-  z-index: 1;
-}
-.studio-label {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  font-size: 0.86rem;
-  font-weight: 630;
-  letter-spacing: 0.02em;
-  color: #604680;
-}
-.studio-label svg {
-  padding: 3px;
-  box-sizing: content-box;
-  border: 1px solid #c9b8e4;
-  border-radius: 5px;
-}
-.studio-intro h1 {
-  font-family: "DM Sans", Inter, Arial, sans-serif;
-  font-weight: 600;
-  font-size: clamp(3.15rem, 5.15vw, 5.4rem);
-  line-height: 1;
-  letter-spacing: -0.075em;
-  margin: 19px 0 17px;
-}
-.studio-intro h1 em {
-  font-family: "Instrument Serif", Georgia, serif;
-  font-weight: 400;
-  letter-spacing: -0.06em;
-  color: #7652ad;
-}
-.intro-description {
-  color: #54505f;
-  max-width: 385px;
-  font-size: 1.04rem;
-  line-height: 1.55;
-}
-.hero-actions {
-  margin-top: 25px;
-}
-.hero-actions button {
-  min-height: 45px;
-  border-radius: 9px;
-  padding-inline: 18px;
-}
 .primary {
   background: #6942bd;
   border-color: #6942bd;
-}
-.setup-strip {
-  margin: 12px 0 0;
-  display: flex;
-  align-items: center;
-  gap: clamp(16px, 2.6vw, 40px);
-  padding: 10px 20px;
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.setup-strip > span,
-.setup-label {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  font-size: 0.875rem;
-  color: #625d6b;
-}
-.setup-strip svg {
-  color: #766786;
-}
-.setup-strip strong,
-.setup-strip b {
-  color: #342e40;
-  letter-spacing: normal;
-  font-weight: 600;
-}
-.setup-label {
-  padding-right: 22px;
-  border-right: 1px solid var(--line);
-}
-.setup-strip button {
-  margin-left: auto;
-  min-height: 32px;
-  border: 0;
-  color: #6942a2;
-  padding: 6px 10px;
 }
 .tools {
   margin-top: 27px;
@@ -1191,10 +1080,6 @@ footer {
 .setup-details summary small {
   font-weight: 400;
   margin-left: 10px;
-}
-.guide-tagline {
-  font-family: Georgia, serif;
-  font-style: italic;
 }
 .room .room-brand-label {
   font-size: 0.95rem;
@@ -1337,17 +1222,6 @@ footer {
   color: #222;
 }
 @media (max-width: 900px) {
-  .studio-hero {
-    gap: 20px;
-    padding: 28px;
-  }
-  .setup-strip {
-    gap: 14px;
-    flex-wrap: wrap;
-  }
-  .setup-label {
-    padding-right: 14px;
-  }
   .tool {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -1387,54 +1261,6 @@ footer {
   }
   .wrap {
     padding-top: 14px;
-  }
-  .studio-hero {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding: 24px 20px 20px;
-    border-radius: 16px;
-  }
-  .studio-intro h1 {
-    font-size: clamp(3rem, 9vw, 4.25rem);
-    margin: 14px 0;
-  }
-  .intro-description {
-    font-size: 1rem;
-  }
-  .hero-actions {
-    margin-top: 17px;
-  }
-  .hero-actions button {
-    min-height: 42px;
-    padding: 9px 12px;
-  }
-  .studio-hero::after {
-    inset: 35% 0 0;
-  }
-  .setup-strip {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 9px;
-    padding: 13px;
-  }
-  .setup-label {
-    grid-column: 1;
-    border: 0;
-    padding: 0;
-  }
-  .setup-strip button {
-    grid-column: 2;
-    grid-row: 1;
-    margin-left: auto;
-  }
-  .setup-strip > span {
-    font-size: 0.82rem;
-  }
-  .setup-strip > span:last-of-type {
-    grid-column: 1/-1;
-  }
-  .setup-strip > span svg {
-    width: 14px;
   }
   .cards {
     gap: 10px;
@@ -1495,21 +1321,8 @@ footer {
   }
 }
 @media (max-width: 370px) {
-  .studio-hero {
-    padding: 19px 14px;
-  }
-  .hero-actions {
-    gap: 5px;
-  }
-  .hero-actions button {
-    font-size: 0.81rem;
-    padding: 8px 9px;
-  }
   .topin nav button {
     padding: 6px;
-  }
-  .setup-strip > span {
-    gap: 4px;
   }
 }
 
@@ -1535,7 +1348,6 @@ footer {
   flex: 1;
 }
 .header-account,
-.hub-ctas,
 .agenda-heading,
 .zone,
 .event-tools,
@@ -1595,27 +1407,6 @@ footer {
   color: #ded8e8;
   font-size: clamp(1rem, 1.2vw, 1.125rem);
   max-width: 44ch;
-}
-.hub-ctas {
-  flex-wrap: wrap;
-  margin-top: 24px;
-}
-.hub-ctas button {
-  background: #30293e;
-  border-color: #706179;
-  color: #f8f4fd;
-  min-height: 44px;
-}
-.hub-ctas button:hover {
-  background: #4b3c5b;
-}
-.hub-ctas .new-room {
-  background: #dec9ff;
-  color: #291b39;
-  border-color: #dec9ff;
-}
-.hub-ctas .new-room:hover {
-  background: #ecdeff;
 }
 .dashboard-columns {
   display: grid;
@@ -1809,11 +1600,6 @@ footer {
   .hub-hero::before {
     background: linear-gradient(90deg, #19132bfa, #19132bed 57%, #19132b9a);
   }
-  .hub-ctas button {
-    min-height: 42px;
-    font-size: 0.86rem;
-    padding: 9px 11px;
-  }
   .agenda-empty {
     min-height: 115px;
   }
@@ -1866,9 +1652,6 @@ footer {
     font-size: 0.9375rem;
     min-height: 44px;
   }
-  .hub-ctas {
-    display: grid;
-  }
   .visit {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -1882,9 +1665,6 @@ footer {
 @media (max-width: 420px) {
   .hub-hero {
     padding: 21px 17px;
-  }
-  .hub-ctas {
-    gap: 7px;
   }
   .agenda-empty {
     padding: 16px;
@@ -1995,72 +1775,143 @@ footer {
   color: #645b72;
 }
 
-.signin-page {
-  min-height: 100svh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: #f3f1f7;
+/* Navigation and the three primary meeting actions share the same layout on both hosts. */
+.topin:has(.header-account) nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 42px;
+  padding: .5rem .9rem;
+  border-radius: .55rem;
+  font-size: .95rem;
+  font-weight: 600;
+  color: #51485f;
 }
-.signin-card {
-  width: min(100%, 72rem);
+
+.topin:has(.header-account) nav a:hover,
+.topin:has(.header-account) nav a[aria-current="page"] {
+  background: #eee7fa;
+  color: #583295;
+  text-decoration: none;
+}
+
+body:has(.studio-workspace) {
+  background: radial-gradient(ellipse at 90% 0%, #f1e9fa, transparent 52rem), #faf9fc;
+}
+
+.studio-workspace .hub-hero {
+  padding: clamp(1.5rem, 4vw, 3.75rem);
+  background-size: auto 195%;
+}
+
+.studio-workspace .hub-hero h1 {
+  font-size: clamp(2.3rem, 4.7vw, 4.75rem);
+  margin-block: 1rem .55rem;
+}
+
+.meeting-actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  border: 1px solid #e1dce9;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 1rem;
+  margin-top: 1.15rem;
+}
+
+.meeting-actions button {
   background: white;
-  border-radius: 24px;
-  overflow: hidden;
-  box-shadow: 0 18px 65px -48px #3926518c;
+  border: 1px solid #ddd6e8;
+  border-radius: 1rem;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 1rem;
+  padding: clamp(1rem, 1.75vw, 1.65rem);
 }
-.signin-picture {
-  min-height: clamp(24rem, 38vw, 34rem);
-  background:
-    linear-gradient(145deg, #100e1980, #31244430),
-    url("/globe.webp") center/cover,
-    #292235;
+
+.meeting-actions button:first-child {
+  background: #58309e;
+  color: #fff;
+  border-color: #58309e;
 }
-.signin-content {
-  padding: clamp(1.75rem, 4vw, 4.5rem);
-  align-self: center;
-  min-width: 0;
+
+.meeting-actions button:hover {
+  border-color: #946fc7;
+  box-shadow: 0 4px 14px #38254912;
 }
-.signin-content h1 {
-  font-size: clamp(2rem, 3.8vw, 3.5rem);
-  line-height: 1.06;
-  letter-spacing: -0.055em;
-  margin: 32px 0 12px;
+
+.meeting-actions button > svg {
+  box-sizing: content-box;
+  padding: .65rem;
+  border-radius: .8rem;
+  background: #ede6f7;
+  color: #693bb0;
 }
-.signin-content > p {
-  color: #5d5668;
-  font-size: clamp(1rem, 1.3vw, 1.125rem);
-  max-width: 38ch;
-  line-height: 1.5;
-  margin: 0 0 24px;
+
+.meeting-actions button:first-child > svg {
+  background: #7048b3;
+  color: #fff;
 }
-.google-button-slot {
-  width: 100%;
-  min-height: 40px;
+
+.meeting-actions strong, .meeting-actions small {
+  display: block;
 }
-.signin-content .signin-note {
-  font-size: 0.9rem;
-  margin: 10px 0;
+
+.meeting-actions strong {
+  font-size: 1.1rem;
 }
-@media (max-width: 760px) {
-  .signin-card {
-    max-width: 32rem;
+
+.meeting-actions small {
+  font-weight: 400;
+  margin-top: .25rem;
+  font-size: .91rem;
+  line-height: 1.45;
+}
+
+.meeting-actions button:first-child small {
+  color: #f0e7ff;
+}
+
+.studio-workspace .workspace {
+  background: linear-gradient(112deg, #eee8f9, #f8f3fa 62%, #fbefe5);
+  border: 1px solid #e1d9eb;
+  border-radius: 1.25rem;
+  padding: clamp(1.4rem, 3.4vw, 3.5rem);
+}
+
+.workspace > svg {
+  color: #71509c;
+}
+
+.studio-workspace .history .empty {
+  background: #fff;
+}
+
+@media (max-width: 860px) {
+  .meeting-actions button {
+    align-items: start;
+    flex-direction: column;
+  }
+
+}
+@media (max-width: 640px) {
+  .meeting-actions {
     grid-template-columns: 1fr;
+    gap: .6rem;
   }
-  .signin-picture {
-    min-height: clamp(8rem, 30vw, 12rem);
-    background-position: center 57%;
+
+  .meeting-actions button {
+    align-items: center;
+    flex-direction: row;
   }
-  .signin-content {
-    padding: clamp(1.25rem, 5vw, 2.25rem);
+
+  .studio-workspace .hub-hero {
+    background-size: auto 140%;
   }
-  .signin-content h1 {
-    margin-top: 1.25rem;
+
+}
+@media (max-width: 540px) {
+  .topin:has(.header-account) nav a {
+    flex: 1;
+    min-height: 44px;
   }
-  .signin-page {
-    padding: 16px;
-  }
+
 }

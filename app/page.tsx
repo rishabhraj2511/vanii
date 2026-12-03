@@ -20,7 +20,6 @@ import {
   VideoOff,
   MicOff,
   BookOpenText,
-  LayoutGrid,
   PanelsTopLeft,
   Video,
   Volume2,
@@ -29,7 +28,7 @@ import { Brand, Modal, Choices, DeviceCheck } from "./ui";
 import { Room } from "./room";
 import { Account, currentAccount, logOut, SignIn } from "./google-connection";
 import { SchedulePanel } from "./schedule";
-import { MeetingReport } from "./report";
+import { MeetingReport, type FinishedMeeting } from "./report";
 import {
   api,
   basePrefs,
@@ -45,9 +44,9 @@ import {
 } from "./studio";
 type Visit = { room: string; title: string; time: number; duration: number };
 export default function Home() {
-  const [account, setAccount] = useState<Account | null>(null),
-    [checking, setChecking] = useState(true),
-    [authError, setAuthError] = useState("");
+  const [account, setAccount] = useState<Account | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [authError, setAuthError] = useState("");
   const request = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++request.current;
@@ -116,24 +115,24 @@ function Workspace({
   onLogout: () => Promise<void>;
 }) {
   const prefix = account.accountId + ".";
-  const [modal, M] = useState(""),
-    [p, P] = useState<Prefs>(basePrefs),
-    [s, S] = useState<Session | null>(null),
-    [visits, V] = useState<Visit[]>([]),
-    [title, T] = useState(""),
-    [code, C] = useState(""),
-    [err, E] = useState(""),
-    [busy, B] = useState(false),
-    [creating, setCreating] = useState(false),
-    [today, setToday] = useState(""),
-    [tab, A] = useState("Studio"),
-    [phrase, F] = useState(0),
-    [reverse, R] = useState(false),
-    [end, D] = useState<any>(null);
+  const [modal, setModal] = useState("");
+  const [preferences, setPreferences] = useState<Prefs>(basePrefs);
+  const [activeSession, setActiveSession] = useState<Session | null>(null);
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [title, setTitle] = useState("");
+  const [code, setCode] = useState("");
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [today, setToday] = useState("");
+  const [tab, setTab] = useState<"Meetings" | "History">("Meetings");
+  const [phraseIndex, setPhraseIndex] = useState(0);
+  const [reversed, setReversed] = useState(false);
+  const [finishedMeeting, setFinishedMeeting] = useState<FinishedMeeting | null>(null);
   useEffect(() => {
     const stored = readLocal<Partial<Prefs>>(prefix + "preferences", {});
-    P({ ...basePrefs, ...stored, name: stored.name || account.displayName });
-    V(readLocal(prefix + "visits", []));
+    setPreferences({ ...basePrefs, ...stored, name: stored.name || account.displayName });
+    setVisits(readLocal(prefix + "visits", []));
     setToday(
       new Intl.DateTimeFormat(undefined, {
         weekday: "long",
@@ -141,47 +140,47 @@ function Workspace({
         day: "numeric",
       }).format(new Date()),
     );
-    const j = new URLSearchParams(location.search).get("join");
-    if (j) {
-      C(parseCode(j));
-      M("Join meeting");
+    const invitation = new URLSearchParams(location.search).get("join");
+    if (invitation) {
+      setCode(parseCode(invitation));
+      setModal("Join meeting");
     }
   }, []);
-  function prefs(q: Prefs) {
-    P(q);
-    save(prefix + "preferences", q);
+  function savePreferences(next: Prefs) {
+    setPreferences(next);
+    save(prefix + "preferences", next);
   }
   function open(m: string) {
-    E("");
-    M(m);
+    setFormError("");
+    setModal(m);
   }
   async function enter(e: React.FormEvent) {
     e.preventDefault();
-    if (p.voice) unlockAudio();
-    B(true);
-    E("");
+    if (preferences.voice) unlockAudio();
+    setBusy(true);
+    setFormError("");
     try {
       const session = await api({
         action: modal === "Join meeting" ? "join" : "create",
         room: parseCode(code),
         title,
-        name: p.name.trim(),
+        name: preferences.name.trim(),
       });
-      S(session);
-      M("");
-      D(null);
+      setActiveSession(session);
+      setModal("");
+      setFinishedMeeting(null);
       history.replaceState(null, "", "?join=" + session.room);
     } catch (e) {
-      E((e as Error).message);
+      setFormError((e as Error).message);
     } finally {
-      B(false);
+      setBusy(false);
     }
   }
-  function done(info: any) {
-    M("");
-    S(null);
-    D(info);
-    const v = [
+  function finishMeeting(info: FinishedMeeting) {
+    setModal("");
+    setActiveSession(null);
+    setFinishedMeeting(info);
+    const updatedVisits = [
       {
         room: info.room,
         title: info.title,
@@ -190,18 +189,20 @@ function Workspace({
       },
       ...visits,
     ].slice(0, 25);
-    V(v);
-    save(prefix + "visits", v);
-    history.replaceState(null, "", location.pathname);
-    A("Workspace");
+    setVisits(updatedVisits);
+    save(prefix + "visits", updatedVisits);
+    history.replaceState(null, "", location.pathname + "#history");
+    setTab("History");
   }
-  const nav = (name: string) => {
-    if (name === "Guide") open("How Vanii works");
-    else {
-      A(name);
-      D(null);
+  useEffect(() => {
+    function syncNavigation() {
+      setTab(location.hash === "#history" ? "History" : "Meetings");
+      setFinishedMeeting(null);
     }
-  };
+    syncNavigation();
+    window.addEventListener("hashchange", syncNavigation);
+    return () => window.removeEventListener("hashchange", syncNavigation);
+  }, []);
   const cards = [
     {
       Icon: Languages,
@@ -209,6 +210,7 @@ function Workspace({
       desc: "Try a Hindi–English phrase and listen to its translation.",
       action: "Language studio",
       color: "lilac",
+      linkLabel: "Explore phrases",
     },
     {
       Icon: Hand,
@@ -216,6 +218,7 @@ function Workspace({
       desc: "Explore everyday phrases in Indian Sign Language.",
       action: "Sign language studio",
       color: "mint",
+      linkLabel: "Browse signs",
     },
     {
       Icon: Headphones,
@@ -223,38 +226,26 @@ function Workspace({
       desc: "Preview your camera and check your microphone level.",
       action: "Device check",
       color: "peach",
+      linkLabel: "Test devices",
     },
   ];
-  if (s) return <Room session={s} prefs={p} setPrefs={prefs} onDone={done} />;
+  if (activeSession) return <Room session={activeSession} prefs={preferences} setPrefs={savePreferences} onDone={finishMeeting} />;
   return (
     <>
       <header className="top">
         <div className="topin">
-          <a href="/" aria-label="Vanii home">
+          <a href="#meetings" aria-label="Vanii home">
             <Brand />
           </a>
           <nav aria-label="Main navigation">
-            {["Studio", "Workspace", "Guide"].map((n) => (
-              <button
-                aria-current={tab === n ? "page" : undefined}
-                className={tab === n ? "current" : ""}
-                key={n}
-                onClick={() => nav(n)}
-              >
-                {n === "Studio" ? (
-                  <PanelsTopLeft size={16} />
-                ) : n === "Workspace" ? (
-                  <LayoutGrid size={16} />
-                ) : (
-                  <BookOpenText size={16} />
-                )}{" "}
-                {n === "Studio"
-                  ? "Meetings"
-                  : n === "Workspace"
-                    ? "History"
-                    : "Help"}
-              </button>
+            {(["Meetings", "History"] as const).map((name) => (
+              <a key={name} href={name === "Meetings" ? "#meetings" : "#history"}
+                aria-current={tab === name ? "page" : undefined}>
+                {name === "Meetings" ? <PanelsTopLeft size={16} /> : <History size={16} />}
+                {name}
+              </a>
             ))}
+            <button onClick={() => open("How Vanii works")}><BookOpenText size={16} /> Help</button>
           </nav>
           <div className="header-account">
             <button
@@ -271,8 +262,8 @@ function Workspace({
           </div>
         </div>
       </header>
-      <main className="wrap">
-        {tab === "Studio" ? (
+      <main className="wrap studio-workspace">
+        {tab === "Meetings" ? (
           <>
             <section className="hub-hero">
               <div className="hub-hero-copy">
@@ -280,36 +271,27 @@ function Workspace({
                   <CalendarClock size={16} />
                   {today || "Meeting studio"}
                 </p>
-                <h1>Your meeting workspace.</h1>
-                <p>
-                  Start a conversation now or put your next meeting on the
-                  calendar.
-                </p>
-                <div className="hub-ctas">
-                  <button
-                    className="new-room"
-                    onClick={() => open("Start a meeting")}
-                  >
-                    <Video size={18} />
-                    Start a meeting
-                  </button>
-                  <button onClick={() => open("Join meeting")}>
-                    <Keyboard size={18} />
-                    Join with a code
-                  </button>
-                  <button onClick={() => setCreating(true)}>
-                    <CalendarPlus size={18} />
-                    Schedule meeting
-                  </button>
-                </div>
+                <h1>Your meeting studio</h1>
+                <p>Open a room for now, join an invitation or find a time to meet later.</p>
               </div>
+            </section>
+            <section className="meeting-actions" aria-label="Meeting actions">
+              <button onClick={() => open("Start a meeting")}>
+                <Video size={23} /><span><strong>Start a meeting</strong><small>Create a room and invite people.</small></span>
+              </button>
+              <button onClick={() => open("Join meeting")}>
+                <Keyboard size={23} /><span><strong>Join with a code</strong><small>Paste a meeting code or invite link.</small></span>
+              </button>
+              <button onClick={() => setCreating(true)}>
+                <CalendarPlus size={23} /><span><strong>Schedule a meeting</strong><small>Choose a date and send an invitation.</small></span>
+              </button>
             </section>
             <div className="dashboard-columns">
               <SchedulePanel
                 creating={creating}
                 setCreating={setCreating}
                 join={(code) => {
-                  C(code);
+                  setCode(code);
                   open("Join meeting");
                 }}
               />
@@ -317,7 +299,7 @@ function Workspace({
                 <header className="agenda-heading">
                   <h2>
                     <AudioLines size={20} />
-                    My communication
+                    My language settings
                   </h2>
                   <button
                     className="text-action"
@@ -331,20 +313,20 @@ function Workspace({
                     <dt>
                       <Mic size={16} />I speak
                     </dt>
-                    <dd>{languages[p.speaker]}</dd>
+                    <dd>{languages[preferences.speaker]}</dd>
                   </div>
                   <div>
                     <dt>
                       <Headphones size={16} />I listen in
                     </dt>
-                    <dd>{languages[p.listener]}</dd>
+                    <dd>{languages[preferences.listener]}</dd>
                   </div>
                   <div>
                     <dt>
                       <Captions size={16} />
                       Live captions
                     </dt>
-                    <dd>{p.captions ? "On" : "Off"}</dd>
+                    <dd>{preferences.captions ? "On" : "Off"}</dd>
                   </div>
                 </dl>
               </section>
@@ -352,12 +334,12 @@ function Workspace({
             <section className="tools">
               <div className="sectitle">
                 <div>
-                  <h2>Meeting tools</h2>
+                  <h2>Before your meeting</h2>
                 </div>
                 <span className="sectionline" />
               </div>
               <div className="cards">
-                {cards.map(({ Icon, title, desc, action, color }) => (
+                {cards.map(({ Icon, title, desc, action, color, linkLabel }) => (
                   <button
                     key={title}
                     className={"tool " + color}
@@ -371,11 +353,7 @@ function Workspace({
                       <small>{desc}</small>
                     </span>
                     <span className="tool-action">
-                      {color === "lilac"
-                        ? "Explore phrases"
-                        : color === "mint"
-                          ? "Browse signs"
-                          : "Test devices"}
+                      {linkLabel}
                     </span>
                   </button>
                 ))}
@@ -384,12 +362,10 @@ function Workspace({
           </>
         ) : (
           <section className="workspace">
-            <span className="eyebrow">
-              <i /> PERSONAL WORKSPACE
-            </span>
+            <History size={25} aria-hidden="true" />
             <h1>Meeting history</h1>
             <p className="workspace-desc">
-              Review the meetings you have finished on this device.
+              Find the dates and durations of calls you finished on this device.
             </p>
             <div className="actions">
               <button
@@ -405,15 +381,15 @@ function Workspace({
             </div>
           </section>
         )}
-        {end && (
+        {finishedMeeting && (
           <section className="panel">
             <h2>Meeting finished</h2>
             <p>
-              {end.title} · {end.duration} min · {end.people} participant
-              {end.people === 1 ? "" : "s"} seen
+              {finishedMeeting.title} · {finishedMeeting.duration} min · {finishedMeeting.people} participant
+              {finishedMeeting.people === 1 ? "" : "s"} seen
             </p>
-            <MeetingReport info={end} />
-            <button onClick={() => D(null)}>Dismiss summary</button>
+            <MeetingReport info={finishedMeeting} />
+            <button onClick={() => setFinishedMeeting(null)}>Dismiss summary</button>
           </section>
         )}
         <section className="history">
@@ -426,7 +402,7 @@ function Workspace({
               <button
                 className="link"
                 onClick={() => {
-                  V([]);
+                  setVisits([]);
                   save(prefix + "visits", []);
                 }}
               >
@@ -435,7 +411,7 @@ function Workspace({
             )}
           </div>
           {visits.length ? (
-            visits.slice(0, tab === "Workspace" ? 25 : 3).map((v, i) => (
+            visits.slice(0, tab === "History" ? 25 : 3).map((v, i) => (
               <div className="visit" key={i}>
                 <Clock3 />
                 <strong>{v.title}</strong>
@@ -472,7 +448,7 @@ function Workspace({
         <Modal
           title={modal}
           onClose={() => {
-            if (!busy) M("");
+            if (!busy) setModal("");
           }}
         >
           {["Start a meeting", "Join meeting"].includes(modal) && (
@@ -488,8 +464,8 @@ function Workspace({
                   autoComplete="nickname"
                   required
                   maxLength={45}
-                  value={p.name}
-                  onChange={(e) => prefs({ ...p, name: e.target.value })}
+                  value={preferences.name}
+                  onChange={(e) => savePreferences({ ...preferences, name: e.target.value })}
                   placeholder="Enter your name"
                 />
               </label>
@@ -499,7 +475,7 @@ function Workspace({
                   <input
                     required
                     value={code}
-                    onChange={(e) => C(e.target.value)}
+                    onChange={(e) => setCode(e.target.value)}
                     placeholder="XXXX-XXXX-XXXX"
                   />
                 </label>
@@ -509,7 +485,7 @@ function Workspace({
                   <input
                     maxLength={80}
                     value={title}
-                    onChange={(e) => T(e.target.value)}
+                    onChange={(e) => setTitle(e.target.value)}
                     placeholder="Instant meeting"
                   />
                 </label>
@@ -528,19 +504,19 @@ function Workspace({
                 <summary>
                   <span>Language & accessibility</span>
                   <small>
-                    {languages[p.speaker]} · {languages[p.listener]}
+                    {languages[preferences.speaker]} · {languages[preferences.listener]}
                   </small>
                 </summary>
-                <Choices p={p} set={prefs} />
+                <Choices p={preferences} set={savePreferences} />
               </details>
               <p className="note">
                 Room members can read shared messages and captions. Text expires
                 with the room. Optional compatibility sharing temporarily relays
                 your latest screen image.
               </p>
-              {err && (
+              {formError && (
                 <p role="alert" className="error">
-                  {err}
+                  {formError}
                 </p>
               )}
               <button disabled={busy} className="primary full">
@@ -561,12 +537,12 @@ function Workspace({
                 Display name
                 <input
                   maxLength={45}
-                  value={p.name}
-                  onChange={(e) => prefs({ ...p, name: e.target.value })}
+                  value={preferences.name}
+                  onChange={(e) => savePreferences({ ...preferences, name: e.target.value })}
                 />
               </label>
-              <Choices p={p} set={prefs} />
-              <button className="primary full" onClick={() => M("")}>
+              <Choices p={preferences} set={savePreferences} />
+              <button className="primary full" onClick={() => setModal("")}>
                 Done
               </button>
             </>
@@ -578,19 +554,19 @@ function Workspace({
               <button
                 disabled={busy}
                 onClick={async () => {
-                  B(true);
+                  setBusy(true);
                   try {
                     await onLogout();
                   } catch {
-                    E("Could not log out. Please try again.");
-                    B(false);
+                    setFormError("Could not log out. Please try again.");
+                    setBusy(false);
                   }
                 }}
               >
                 <LogOut size={17} />
                 {busy ? "Logging out…" : "Log out"}
               </button>
-              {err && <p role="alert">{err}</p>}
+              {formError && <p role="alert">{formError}</p>}
             </div>
           )}
           {modal === "Device check" && <DeviceCheck />}
@@ -602,38 +578,38 @@ function Workspace({
               </p>
               <label>
                 Phrase
-                <select value={phrase} onChange={(e) => F(+e.target.value)}>
+                <select value={phraseIndex} onChange={(e) => setPhraseIndex(+e.target.value)}>
                   {phrases.map((p, i) => (
                     <option key={i} value={i}>
-                      {p[reverse ? 1 : 0]}
+                      {p[reversed ? 1 : 0]}
                     </option>
                   ))}
                 </select>
               </label>
               <div className="phrasebox">
-                <small>{reverse ? "ENGLISH" : "HINDI"}</small>
-                <h2>{phrases[phrase][reverse ? 0 : 1]}</h2>
+                <small>{reversed ? "ENGLISH" : "HINDI"}</small>
+                <h2>{phrases[phraseIndex][reversed ? 0 : 1]}</h2>
               </div>
               <div className="actions">
-                <button onClick={() => R(!reverse)}>
+                <button onClick={() => setReversed(!reversed)}>
                   <Languages size={17} />
                   Swap languages
                 </button>
                 <button
                   onClick={() => {
                     unlockAudio();
-                    E("");
+                    setFormError("");
                     void speak(
-                      phrases[phrase][reverse ? 0 : 1],
-                      reverse ? "en" : "hi",
-                      p.speed,
-                    ).catch((e) => E(e.message));
+                      phrases[phraseIndex][reversed ? 0 : 1],
+                      reversed ? "en" : "hi",
+                      preferences.speed,
+                    ).catch((e) => setFormError(e.message));
                   }}
                 >
                   <Volume2 size={17} />
                   Listen
                 </button>
-                {err && <small role="alert">{err}</small>}
+                {formError && <small role="alert">{formError}</small>}
               </div>
             </>
           )}
@@ -663,9 +639,6 @@ function Workspace({
           )}
           {modal === "How Vanii works" && (
             <>
-              <p className="guide-tagline">
-                Every language. Every voice. Every sign.
-              </p>
               <h3>Start or join a room</h3>
               <p>
                 Choose a display name and create a room, or paste a meeting

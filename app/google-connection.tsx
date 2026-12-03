@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { meetingFetch, onPages, setPagesSession } from "./transport";
-import { Brand } from "./ui";
+import { Welcome } from "./welcome";
 import { googleClientId } from "../lib/google-identity";
 type Identity = {
   initialize: (options: {
@@ -191,33 +191,21 @@ export function SignIn({
     [],
   );
   return (
-    <main className="signin-page">
-      <section className="signin-card">
-        <div className="signin-picture" aria-hidden="true" />
-        <div className="signin-content">
-          <Brand />
-          <h1>{invite ? "Join your meeting" : "Sign in to Vanii"}</h1>
-          <p>
-            {invite
-              ? "Continue with Google to open your meeting invitation."
-              : "Use your Google account to start, schedule or join a meeting."}
+    <Welcome invited={invite}>
+      {error ? (
+        <>
+          <p role="alert" className="signin-note">
+            {error}
           </p>
-          {error ? (
-            <>
-              <p role="alert" className="signin-note">
-                {error}
-              </p>
-              <button onClick={retry}>Try again</button>
-            </>
-          ) : checking ? (
-            <p className="signin-note" role="status">
-              Checking your session…
-            </p>
-          ) : (
-            <GoogleButton onSuccess={onSuccess} />
-          )}
-        </div>
-      </section>
-    </main>
+          <button onClick={retry}>Try again</button>
+        </>
+      ) : checking ? (
+        <p className="signin-note" role="status">
+          Checking your session…
+        </p>
+      ) : (
+        <GoogleButton onSuccess={onSuccess} />
+      )}
+    </Welcome>
   );
 }

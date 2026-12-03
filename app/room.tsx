@@ -38,6 +38,7 @@ import {
 import { MeetingMedia } from "./rtc";
 import { meetingFetch } from "./transport";
 import { invitation } from "./schedule-data";
+import type { FinishedMeeting } from "./report";
 import { relayScreen } from "./screen-relay";
 function Tile({
   name,
@@ -100,33 +101,33 @@ export function Room({
   session: Session;
   prefs: Prefs;
   setPrefs: (p: Prefs) => void;
-  onDone: (info: any) => void;
+  onDone: (info: FinishedMeeting) => void;
 }) {
-  const [members, M] = useState<Member[]>([
-      { id: s.id, name: s.name, hand: 0 },
-    ]),
-    [host, H] = useState(s.host ? s.id : ""),
-    [streams, V] = useState<Record<string, MediaStream | null>>({}),
-    [frames, setFrames] = useState<Record<string, string>>({}),
-    [usingRelay, setUsingRelay] = useState(false),
-    [local, L] = useState<MediaStream | null>(null),
-    [flags, F] = useState({ audio: false, camera: false, screen: false }),
-    [busy, B] = useState(false),
-    [pinned, P] = useState(""),
-    [messages, G] = useState<Message[]>([]),
-    [text, T] = useState(""),
-    [panel, Q] = useState(
-      p.mode === "Sign" ? "People" : p.mode === "Mixed" ? "Captions" : "Chat",
-    ),
-    [modal, A] = useState(""),
-    [notice, N] = useState(""),
-    [reaction, R] = useState(""),
-    [spoken, setSpoken] = useState(""),
-    [recognizing, C] = useState(false),
-    [caption, K] = useState<Message | null>(null),
-    [waiting, W] = useState(false),
-    [recipient, U] = useState(""),
-    [focusView, setFocusView] = useState(false);
+  const [members, setMembers] = useState<Member[]>([
+    { id: s.id, name: s.name, hand: 0 },
+  ]);
+  const [host, setHost] = useState(s.host ? s.id : "");
+  const [streams, setStreams] = useState<Record<string, MediaStream | null>>({});
+  const [frames, setFrames] = useState<Record<string, string>>({});
+  const [usingRelay, setUsingRelay] = useState(false);
+  const [local, setLocal] = useState<MediaStream | null>(null);
+  const [flags, setFlags] = useState({ audio: false, camera: false, screen: false });
+  const [busy, setBusy] = useState(false);
+  const [pinned, setPinned] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState("");
+  const [panel, setPanel] = useState(
+    p.mode === "Sign" ? "People" : p.mode === "Mixed" ? "Captions" : "Chat",
+  );
+  const [modal, setModal] = useState("");
+  const [notice, setNotice] = useState("");
+  const [reaction, setReaction] = useState("");
+  const [spoken, setSpoken] = useState("");
+  const [recognizing, setRecognizing] = useState(false);
+  const [caption, setCaption] = useState<Message | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [recipient, setRecipient] = useState("");
+  const [focusView, setFocusView] = useState(false);
   const media = useRef<MeetingMedia | null>(null),
     pref = useRef(p),
     started = useRef(Date.now()),
@@ -165,10 +166,10 @@ export function Room({
       s.id,
       (to, data) => post("signal", { target: to, data }),
       (id, stream) => {
-        if (alive) V((prev) => ({ ...prev, [id]: stream }));
+        if (alive) setStreams((prev) => ({ ...prev, [id]: stream }));
       },
       (msg) => {
-        if (alive) N(msg);
+        if (alive) setNotice(msg);
       },
     );
     media.current = rtc;
@@ -177,9 +178,9 @@ export function Room({
       try {
         const data = await post("poll", { cursor, screenSince });
         if (!alive) return;
-        W(false);
-        M(data.members);
-        H(data.host);
+        setWaiting(false);
+        setMembers(data.members);
+        setHost(data.host);
         const active = new Set<string>(
           data.screens?.map((f: { sender: string }) => f.sender),
         );
@@ -205,7 +206,7 @@ export function Room({
           if (!ids.has(id)) {
             peer.pc.close();
             rtc.peers.delete(id);
-            V((prev) => ({ ...prev, [id]: null }));
+            setStreams((prev) => ({ ...prev, [id]: null }));
           }
         }
         for (const m of data.members) {
@@ -214,7 +215,7 @@ export function Room({
             try {
               await rtc.peer(m.id, true);
             } catch {
-              N("Video connection unavailable. You can still use chat.");
+              setNotice("Video connection unavailable. You can still use chat.");
             }
           }
         }
@@ -227,7 +228,7 @@ export function Room({
               try {
                 await rtc.signal(e.sender, body);
               } catch {
-                N(
+                setNotice(
                   "A media connection could not be established. Chat is available.",
                 );
               }
@@ -235,9 +236,9 @@ export function Room({
             continue;
           }
           if (e.kind === "reaction") {
-            R(e.name + " " + body.text);
+            setReaction(e.name + " " + body.text);
             clearTimeout(timer.current);
-            timer.current = setTimeout(() => R(""), 4500);
+            timer.current = setTimeout(() => setReaction(""), 4500);
             continue;
           }
           const q = pref.current;
@@ -258,9 +259,9 @@ export function Room({
                 exportable: body.exportable === true,
               };
               if (item.exportable) shared.current.push(item);
-              G((prev) => [...prev.slice(-299), item]);
+              setMessages((prev) => [...prev.slice(-299), item]);
               if (e.kind !== "caption") return;
-              K(item);
+              setCaption(item);
               if (
                 e.sender === s.id ||
                 !pref.current.voice ||
@@ -268,7 +269,7 @@ export function Room({
               )
                 return;
               if (!translated && body.lang !== q.listener) {
-                N(
+                setNotice(
                   "No translation from " +
                     (languages[body.lang] || body.lang) +
                     " to " +
@@ -291,11 +292,11 @@ export function Room({
                     setSpoken(e.name + " · Played in " + languages[q.listener]);
                 })
                 .catch((e) => {
-                  if (alive) N(e.message);
+                  if (alive) setNotice(e.message);
                 });
             })
             .catch(() => {
-              if (alive) N("A caption could not be processed.");
+              if (alive) setNotice("A caption could not be processed.");
             });
         }
       } catch (e) {
@@ -304,7 +305,7 @@ export function Room({
           finish();
           return;
         }
-        W(true);
+        setWaiting(true);
       }
       if (alive) timeout = setTimeout(poll, 1250);
     }
@@ -343,27 +344,27 @@ export function Room({
   useEffect(() => {
     const track = media.current?.screen;
     if (!usingRelay || !flags.screen || !track) return;
-    return relayScreen(track, (jpeg) => post("screen", { jpeg }), N);
+    return relayScreen(track, (jpeg) => post("screen", { jpeg }), setNotice);
   }, [usingRelay, flags.screen, s.id]);
   const refresh = () => {
     const r = media.current;
     if (!r) return;
-    F({ audio: !!r.audio, camera: !!r.camera, screen: !!r.screen });
+    setFlags({ audio: !!r.audio, camera: !!r.camera, screen: !!r.screen });
     if (!r.screen) setUsingRelay(false);
     const t = r.screen || r.camera;
-    L(t ? new MediaStream([t]) : null);
+    setLocal(t ? new MediaStream([t]) : null);
     if (!r.audio) stopRecognition();
   };
   async function device(type: "audio" | "camera" | "screen") {
-    B(true);
+    setBusy(true);
     try {
       await media.current?.toggle(type, refresh);
       refresh();
-      N("");
+      setNotice("");
     } catch {
-      N("Device unavailable. Check permissions or continue with text.");
+      setNotice("Device unavailable. Check permissions or continue with text.");
     } finally {
-      B(false);
+      setBusy(false);
     }
   }
   async function action(kind: string, data: object = {}) {
@@ -371,7 +372,7 @@ export function Room({
       await post(kind, data);
       return true;
     } catch (e) {
-      N((e as Error).message);
+      setNotice((e as Error).message);
       return false;
     }
   }
@@ -385,7 +386,7 @@ export function Room({
       previous.onresult = null;
       previous.abort();
     }
-    C(false);
+    setRecognizing(false);
   }
   async function recognition() {
     if (rec.current) {
@@ -396,8 +397,8 @@ export function Room({
       (window as any).SpeechRecognition ||
       (window as any).webkitSpeechRecognition;
     if (!Speech) {
-      A("");
-      N(
+      setModal("");
+      setNotice(
         "Speech captions are unavailable in this browser. Send a typed caption below.",
       );
       return;
@@ -407,8 +408,8 @@ export function Room({
         await media.current?.toggle("audio", refresh);
         refresh();
       } catch {
-        N("Microphone access is required for speech captions.");
-        A("");
+        setNotice("Microphone access is required for speech captions.");
+        setModal("");
         return;
       }
     }
@@ -433,14 +434,14 @@ export function Room({
           r.start();
         } catch {
           stopRecognition();
-          N("Speech captions paused. Start them again to continue.");
+          setNotice("Speech captions paused. Start them again to continue.");
         }
       }, 350);
     };
     r.onerror = (event: { error: string }) => {
       if (event.error === "no-speech") return;
       stopRecognition();
-      N(
+      setNotice(
         "Speech recognition stopped (" +
           event.error +
           "). Check your microphone or send a typed caption.",
@@ -449,10 +450,10 @@ export function Room({
     try {
       r.start();
       rec.current = r;
-      C(true);
-      A("");
+      setRecognizing(true);
+      setModal("");
     } catch {
-      N("Speech recognition could not start.");
+      setNotice("Speech recognition could not start.");
     }
   }
   const hand = !!members.find((m) => m.id === s.id)?.hand;
@@ -465,15 +466,15 @@ export function Room({
         target: kind === "chat" ? recipient : "",
       })
     )
-      T("");
+      setText("");
   }
   const visible = messages.filter((m) =>
     panel === "Captions" ? m.kind === "caption" : m.kind === "chat",
   );
   async function leave(kind: string) {
-    B(true);
+    setBusy(true);
     if (await action(kind)) finish();
-    B(false);
+    setBusy(false);
   }
   return (
     <div className="room">
@@ -481,7 +482,7 @@ export function Room({
         <div className="topin">
           <Brand />
           <span className="room-brand-label">Meeting room</span>
-          <button onClick={() => A("Leave meeting")}>
+          <button onClick={() => setModal("Leave meeting")}>
             <PhoneOff size={16} />
             Leave
           </button>
@@ -514,9 +515,9 @@ export function Room({
                   await navigator.clipboard.writeText(
                     invitation(s.room),
                   );
-                  N("Invite link copied.");
+                  setNotice("Invite link copied.");
                 } catch {
-                  N("Meeting code: " + s.room);
+                  setNotice("Meeting code: " + s.room);
                 }
               }}
             >
@@ -533,7 +534,7 @@ export function Room({
         {notice && (
           <div role="status" className="warn">
             {notice}
-            <button onClick={() => N("")}>Dismiss</button>
+            <button onClick={() => setNotice("")}>Dismiss</button>
           </div>
         )}
         <div className={"roomcols" + (focusView ? " focused" : "")}>
@@ -554,7 +555,7 @@ export function Room({
                     raised={!!m.hand}
                     muted={!p.original}
                     pinned={pinned === m.id}
-                    pin={() => P(pinned === m.id ? "" : m.id)}
+                    pin={() => setPinned(pinned === m.id ? "" : m.id)}
                   />
                 ))}
             </div>
@@ -637,11 +638,11 @@ export function Room({
                 <Hand />
                 {hand ? "Lower hand" : "Raise hand"}
               </button>
-              <button onClick={() => A("Reactions")}>
+              <button onClick={() => setModal("Reactions")}>
                 <Smile />
                 React
               </button>
-              <button onClick={() => A("My preferences")}>
+              <button onClick={() => setModal("My preferences")}>
                 <Languages />
                 Languages
               </button>
@@ -649,7 +650,7 @@ export function Room({
             <div className="actions">
               <button
                 onClick={() =>
-                  recognizing ? recognition() : A("Share speech captions")
+                  recognizing ? recognition() : setModal("Share speech captions")
                 }
               >
                 <Captions size={17} />
@@ -661,7 +662,7 @@ export function Room({
                   unlockAudio();
                   cancelSpeech();
                   setPrefs({ ...p, voice: !p.voice, original: p.voice });
-                  N(
+                  setNotice(
                     p.voice
                       ? "Original audio enabled."
                       : "Listening in " +
@@ -675,7 +676,7 @@ export function Room({
                   ? "Hear original audio"
                   : "Hear " + languages[p.listener]}
               </button>
-              <button onClick={() => A("Quick phrases")}>Quick phrases</button>
+              <button onClick={() => setModal("Quick phrases")}>Quick phrases</button>
             </div>
           </section>
           <aside className="side" hidden={focusView}>
@@ -687,7 +688,7 @@ export function Room({
                   aria-pressed={panel === n}
                   onClick={() => {
                     followFeed.current = true;
-                    Q(n);
+                    setPanel(n);
                   }}
                 >
                   {n === "Chat" ? (
@@ -710,7 +711,7 @@ export function Room({
                       {m.id === host ? "Host" : "Participant"}
                       {m.hand ? " · Hand raised" : ""}
                     </small>
-                    <button onClick={() => P(pinned === m.id ? "" : m.id)}>
+                    <button onClick={() => setPinned(pinned === m.id ? "" : m.id)}>
                       {pinned === m.id ? "Unpin" : "Pin video"}
                     </button>
                     {host === s.id && m.id !== s.id && (
@@ -804,7 +805,7 @@ export function Room({
                       Recipient
                       <select
                         value={recipient}
-                        onChange={(e) => U(e.target.value)}
+                        onChange={(e) => setRecipient(e.target.value)}
                       >
                         <option value="">Everyone</option>
                         {members
@@ -822,7 +823,7 @@ export function Room({
                     <textarea
                       maxLength={2000}
                       value={text}
-                      onChange={(e) => T(e.target.value)}
+                      onChange={(e) => setText(e.target.value)}
                       placeholder={
                         panel === "Chat"
                           ? "Write a message…"
@@ -841,11 +842,11 @@ export function Room({
         </div>
       </main>
       {modal && (
-        <Modal title={modal} onClose={() => A("")}>
+        <Modal title={modal} onClose={() => setModal("")}>
           {modal === "My preferences" && (
             <>
               <Choices p={p} set={setPrefs} />
-              <button className="primary full" onClick={() => A("")}>
+              <button className="primary full" onClick={() => setModal("")}>
                 Done
               </button>
             </>
@@ -857,7 +858,7 @@ export function Room({
                   key={v}
                   onClick={() => {
                     void action("reaction", { text: v });
-                    A("");
+                    setModal("");
                   }}
                 >
                   {v}
@@ -898,7 +899,7 @@ export function Room({
                           lang: p.speaker === "hi" ? "hi" : "en",
                         })
                       )
-                        A("");
+                        setModal("");
                     }}
                   >
                     {v[0]}
