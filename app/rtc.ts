@@ -3,6 +3,8 @@ type Peer = {
   stream: MediaStream;
   pending: RTCIceCandidateInit[];
   lastOffer: number;
+  packets: number;
+  receivedAt: number;
 };
 export class MeetingMedia {
   peers = new Map<string, Peer>();
@@ -30,7 +32,7 @@ export class MeetingMedia {
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
     const stream = new MediaStream();
-    const entry: Peer = { pc, stream, pending: [], lastOffer: 0 };
+    const entry: Peer = { pc, stream, pending: [], lastOffer: 0, packets: 0, receivedAt: 0 };
     this.peers.set(id, entry);
     pc.onicecandidate = (event) => {
       if (event.candidate && !this.closed) {
@@ -41,8 +43,7 @@ export class MeetingMedia {
     };
     const display = () => {
       if (!this.closed && this.peers.get(id) === entry)
-        this.display(id, stream, pc.connectionState === "connected" ||
-          ["connected", "completed"].includes(pc.iceConnectionState));
+        this.display(id, stream, Date.now() - entry.receivedAt < 3000);
     };
     pc.ontrack = (event) => {
       if (!stream.getTrackById(event.track.id)) stream.addTrack(event.track);
@@ -52,6 +53,22 @@ export class MeetingMedia {
     pc.onconnectionstatechange = pc.oniceconnectionstatechange = display;
     if (offer) await this.offer(id, entry);
     return entry;
+  }
+
+  async checkAudio(id: string) {
+    const peer = this.peers.get(id);
+    const receiver = peer?.pc.getReceivers().find(r => r.track?.kind === "audio");
+    if (!peer || !receiver) return;
+    try {
+      const stats = await receiver.getStats();
+      stats.forEach(row => {
+        if (row.type !== "inbound-rtp" || row.packetsReceived === undefined) return;
+        if (row.packetsReceived > peer.packets) peer.receivedAt = Date.now();
+        peer.packets = row.packetsReceived;
+      });
+    } catch { /* Keep the relay available when receiver statistics are unavailable. */ }
+    if (!this.closed && this.peers.get(id) === peer)
+      this.display(id, peer.stream, Date.now() - peer.receivedAt < 3000);
   }
 
   private async offer(id: string, peer: Peer) {
@@ -104,7 +121,7 @@ export class MeetingMedia {
     );
   }
   private async sync() {
-    await Promise.all(
+    await Promise.allSettled(
       Array.from(this.peers.values(), (peer) => this.attachTracks(peer.pc)),
     );
   }

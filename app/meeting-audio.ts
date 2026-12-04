@@ -3,7 +3,7 @@ import { meetingAudio } from "./voice";
 type Profile = { language: string; relay: boolean; publicKey: string };
 type AudioPeer = {
   language?: string; remoteKey?: string; key?: CryptoKey; sendRelay?: boolean;
-  direct?: MediaStreamAudioSourceNode; signature?: string; next: number;
+  direct?: MediaStreamAudioSourceNode; track?: MediaStreamTrack; signature?: string; next: number;
   scheduled: Set<AudioBufferSourceNode>; connected: boolean;
 };
 const bytesToString = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -21,7 +21,7 @@ export class MeetingAudio {
   private closed = false;
 
   constructor(
-    private preferences: () => { speaker: string; listener: string; voice: boolean },
+    private preferences: () => { speaker: string; listener: string },
     private post: (action: string, data: object) => Promise<unknown>,
     private report: (message: string) => void,
   ) {}
@@ -33,15 +33,12 @@ export class MeetingAudio {
     }
     return peer;
   }
-  usesOriginal(id: string) {
-    const p = this.preferences();
-    return !p.voice || this.peers.get(id)?.language === p.listener;
-  }
+  usesOriginal() { return this.preferences().listener === "original"; }
   async profile(id: string, value: Profile) {
     const peer = this.peer(id);
     peer.language = value.language;
     peer.sendRelay = value.relay;
-    this.route(id, peer);
+    this.route(peer);
     if (peer.remoteKey === value.publicKey) return;
     const remote = await crypto.subtle.importKey("raw", stringToBytes(value.publicKey),
       { name: "ECDH", namedCurve: "P-256" }, false, []);
@@ -51,16 +48,19 @@ export class MeetingAudio {
   }
   direct(id: string, stream: MediaStream | null, connected: boolean) {
     const peer = this.peer(id);
-    peer.direct?.disconnect(); peer.direct = undefined;
     const track = stream?.getAudioTracks()[0];
     const context = meetingAudio();
-    peer.connected = !!(connected && track && !track.muted && track.readyState === "live");
+    const receiving = !!(connected && track && !track.muted && track.readyState === "live");
+    if (peer.connected === receiving && peer.track === track) return;
+    peer.direct?.disconnect(); peer.direct = undefined;
+    peer.track = track;
+    peer.connected = receiving;
     if (peer.connected && track && context)
       peer.direct = context.createMediaStreamSource(new MediaStream([track]));
-    this.route(id, peer);
+    this.route(peer);
   }
-  private route(id: string, peer: AudioPeer) {
-    const original = this.usesOriginal(id);
+  private route(peer: AudioPeer) {
+    const original = this.usesOriginal();
     const context = meetingAudio();
     peer.direct?.disconnect();
     if (original && context) peer.direct?.connect(context.destination);
@@ -70,7 +70,7 @@ export class MeetingAudio {
     }
   }
   refresh() {
-    for (const [id, peer] of this.peers) this.route(id, peer);
+    for (const peer of this.peers.values()) this.route(peer);
   }
   async announce(ids: string[]) {
     const publicKey = await this.publicKey;
@@ -78,7 +78,7 @@ export class MeetingAudio {
     await Promise.all(ids.map(async id => {
       const peer = this.peer(id);
       const voiceProfile = { language: this.preferences().speaker, publicKey,
-        relay: this.usesOriginal(id) && !peer.connected };
+        relay: this.usesOriginal() && !peer.connected };
       const signature = JSON.stringify(voiceProfile);
       if (signature === peer.signature) return;
       await this.post("signal", { target: id, data: { voiceProfile } });
@@ -112,10 +112,10 @@ export class MeetingAudio {
   resetCapture() { this.frames = []; }
   async receive(id: string, data: { iv: string; packet: string }) {
     const peer = this.peers.get(id), context = meetingAudio();
-    if (!peer?.key || !context || peer.connected || !this.usesOriginal(id)) return;
+    if (!peer?.key || !context || peer.connected || !this.usesOriginal()) return;
     const raw = await crypto.subtle.decrypt({ name: "AES-GCM", iv: stringToBytes(data.iv) },
       peer.key, stringToBytes(data.packet));
-    if (this.closed || this.peers.get(id) !== peer || peer.connected || !this.usesOriginal(id) || context.state !== "running") return;
+    if (this.closed || this.peers.get(id) !== peer || peer.connected || !this.usesOriginal() || context.state !== "running") return;
     const samples = new Int8Array(raw);
     const buffer = context.createBuffer(1, samples.length, 16000);
     const channel = buffer.getChannelData(0);

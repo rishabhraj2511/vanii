@@ -173,7 +173,7 @@ export async function POST(req: Request) {
         .bind(room, cutoff),
       db
         .prepare(
-          "SELECT id,sender,name,kind,body,created FROM events WHERE room=? AND id>? AND (kind!='audio' OR created>?) AND (target IN ('',?) OR (kind='chat' AND sender=?)) ORDER BY id LIMIT 150",
+          "SELECT id,sender,name,kind,body,created FROM events WHERE room=? AND id>? AND (kind NOT IN ('audio','caption_partial') OR created>?) AND (target IN ('',?) OR (kind='chat' AND sender=?)) ORDER BY id LIMIT 150",
         )
         .bind(room, Math.max(0, Number(b.cursor) || 0), now - 8000, id, id),
       db
@@ -189,7 +189,7 @@ export async function POST(req: Request) {
       db
         .prepare("DELETE FROM screen_frames WHERE room=? AND updated<?")
         .bind(room, now - 10000),
-      db.prepare("DELETE FROM events WHERE room=? AND kind='audio' AND created<?").bind(room, now - 8000),
+      db.prepare("DELETE FROM events WHERE room=? AND kind IN ('audio','caption_partial') AND created<?").bind(room, now - 8000),
     ]);
     return json({
       members: result[1].results,
@@ -241,7 +241,7 @@ export async function POST(req: Request) {
     return json({ ok: true });
   }
   const target = clip(b.target, 50);
-  if (!["signal", "chat", "caption", "reaction"].includes(act))
+  if (!["signal", "chat", "caption", "caption_partial", "reaction"].includes(act))
     return json({ error: "Unknown action." }, 400);
   if (act === "signal" && !target)
     return json({ error: "Missing recipient." }, 400);
@@ -251,7 +251,8 @@ export async function POST(req: Request) {
       : {
           text: clip(b.text, 2000),
           lang: clip(b.lang, 8),
-          exportable: b.exportable === true && !target,
+          ...(act.startsWith("caption") ? { utterance: clip(b.utterance, 80) } : {}),
+          exportable: act !== "caption_partial" && b.exportable === true && !target,
         };
   if (!payload || (act !== "signal" && !payload.text))
     return json({ error: "Empty message." }, 400);

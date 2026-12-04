@@ -24,6 +24,7 @@ import { Brand, Choices, Modal } from "./ui";
 import {
   api,
   languages,
+  listeningLanguages,
   Member,
   Message,
   Prefs,
@@ -128,8 +129,9 @@ export function Room({
   const [spoken, setSpoken] = useState("");
   const [micStatus, setMicStatus] = useState("");
   const [blockedAudio, setBlockedAudio] = useState(false);
-  const captionText = useCaptions(messages, p.captionLanguage);
   const [caption, setCaption] = useState<Message | null>(null);
+  const captionText = useCaptions(messages, p.captionLanguage, caption);
+  const liveCaptionText = caption ? captionText(caption) : undefined;
   const [waiting, setWaiting] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [focusView, setFocusView] = useState(false);
@@ -172,7 +174,13 @@ export function Room({
     roomAudio.current = audio;
     const context = meetingAudio();
     const checkAudio = () => setBlockedAudio(!context || context.state !== "running");
+    const resumeAudio = () => {
+      if (document.visibilityState === "visible" && context && context.state !== "running")
+        void context.resume().then(checkAudio, checkAudio);
+    };
     checkAudio();
+    document.addEventListener("visibilitychange", resumeAudio);
+    window.addEventListener("pointerdown", resumeAudio);
     context?.addEventListener("statechange", checkAudio);
     const rtc = new MeetingMedia(
       s.id,
@@ -180,7 +188,7 @@ export function Room({
       (id, stream, connected) => {
         if (alive) {
           audio.direct(id, stream, connected);
-          setStreams((prev) => ({ ...prev, [id]: stream }));
+          setStreams(prev => prev[id] === stream ? prev : { ...prev, [id]: stream });
         }
       },
       (msg) => {
@@ -188,6 +196,7 @@ export function Room({
       },
     );
     media.current = rtc;
+    const finalized = new Set<string>();
     let voices = Promise.resolve();
     let chatDeliveries = Promise.resolve();
     async function poll() {
@@ -226,6 +235,7 @@ export function Room({
           }
         }
         audio.retain(ids);
+        for (const id of ids) if (id !== s.id) void rtc.checkAudio(id);
         void audio.announce([...ids].filter(id => id !== s.id)).catch(() => {});
         for (const m of data.members) {
           seen.current.add(m.id);
@@ -269,27 +279,37 @@ export function Room({
           }
           const q = pref.current;
           const item: Message = { id: e.id, kind: e.kind, name: e.name, sender: e.sender,
-            text: body.text, lang: body.lang, translated: "", time: e.created, exportable: body.exportable === true };
+            text: body.text, lang: body.lang, translated: "", time: e.created, exportable: body.exportable === true, utterance: body.utterance };
           if (item.exportable) shared.current.push(item);
           if (e.kind === "chat") {
-            const result = translate(item.text, item.lang, q.listener).catch(() => "");
+            const result = q.listener === "original" ? "" : translate(item.text, item.lang, q.listener).catch(() => "");
             chatDeliveries = chatDeliveries.then(async () => {
               item.translated = await result;
               if (alive) setMessages(prev => [...prev.slice(-299), item]);
             });
             continue;
           }
+          if (e.kind === "caption_partial") {
+            if (e.sender !== s.id && !finalized.has(e.sender + ":" + item.utterance)) setCaption(item);
+            continue;
+          }
           if (e.kind !== "caption") continue;
+          if (item.utterance) {
+            const key = e.sender + ":" + item.utterance;
+            if (finalized.has(key)) continue;
+            finalized.add(key);
+            if (finalized.size > 500) finalized.delete(finalized.values().next().value!);
+          }
+          if (e.sender === s.id) continue;
           setMessages(prev => [...prev.slice(-299), item]);
           setCaption(item);
-          if (e.sender === s.id || !q.voice || audio.usesOriginal(e.sender)) continue;
+          if (q.listener === "original") continue;
           const target = q.listener;
           const epoch = voiceEpoch.current;
           setSpoken("Preparing " + languages[target] + " audio for " + e.name + "…");
           const voiceText = speechText(item.text, item.lang, target).then(
             value => ({ ok: true as const, value }), () => ({ ok: false as const }));
-          const stillListening = () => alive && epoch === voiceEpoch.current && pref.current.voice && pref.current.listener === target &&
-            !audio.usesOriginal(e.sender);
+          const stillListening = () => alive && epoch === voiceEpoch.current && pref.current.listener === target;
           voices = voices.then(async () => {
             if (!stillListening()) return;
             const result = await voiceText;
@@ -327,6 +347,8 @@ export function Room({
       window.removeEventListener("pagehide", pagehide);
       rtc.close();
       media.current = null;
+      document.removeEventListener("visibilitychange", resumeAudio);
+      window.removeEventListener("pointerdown", resumeAudio);
       context?.removeEventListener("statechange", checkAudio);
       audio.close(); roomAudio.current = null;
       cancelSpeech(); closeLanguageModels();
@@ -337,12 +359,19 @@ export function Room({
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [messages.length, panel]);
   useEffect(() => {
+    if (!caption || liveCaptionText === undefined) return;
+    const timer = setTimeout(() => setCaption(null), caption.kind === "caption_partial" ? 4500 : 8000);
+    return () => clearTimeout(timer);
+  }, [caption, liveCaptionText]);
+  useEffect(() => {
     const track = media.current?.audio;
     const audio = roomAudio.current;
     if (!flags.audio || !track || !audio) { setMicStatus(""); return; }
     setMicStatus("Starting automatic captions…");
     const stop = captureSpeech(track, p.speaker, line => {
-      void action("caption", { text: line, lang: p.speaker });
+      void action(line.partial ? "caption_partial" : "caption", {
+        text: line.text, lang: line.language, utterance: line.utterance,
+      });
     }, setMicStatus, frame => audio.capture(frame));
     return () => { stop(); audio.resetCapture(); };
   }, [flags.audio, p.speaker, s.id]);
@@ -351,7 +380,7 @@ export function Room({
     cancelSpeech();
     setSpoken("");
     roomAudio.current?.refresh();
-  }, [p.listener, p.voice]);
+  }, [p.listener]);
   useEffect(() => {
     const track = media.current?.screen;
     if (!usingRelay || !flags.screen || !track) return;
@@ -521,11 +550,11 @@ export function Room({
                 <small>
                   {caption.name} · {languages[p.captionLanguage]}
                 </small>
-                <strong lang={p.captionLanguage}>{captionText(caption) ?? "Translating…"}</strong>
-                {captionText(caption) === "" && <span>Caption translation unavailable</span>}
+                <strong lang={p.captionLanguage}>{liveCaptionText ?? "Translating…"}</strong>
+                {liveCaptionText === "" && <span>Caption translation unavailable</span>}
               </div>
             )}
-            {p.voice && spoken && (
+            {p.listener !== "original" && spoken && (
               <p className="voice-status" role="status">
                 {spoken}
               </p>
@@ -585,7 +614,7 @@ export function Room({
                 setBlockedAudio(meetingAudio()?.state !== "running");
               }}>Enable meeting audio</button>}
               <button onClick={() => setModal("My preferences")}>
-                <Languages size={16} /> {p.voice ? "Listening in " + languages[p.listener] : "Original voices"}
+                <Languages size={16} /> {listeningLanguages[p.listener]}
                 {" · Captions in " + languages[p.captionLanguage]}
               </button>
             </div>

@@ -5,16 +5,17 @@ import {
   AudioLines,
   Mic,
   Video,
-  Languages,
   Hand,
   SlidersHorizontal,
 } from "lucide-react";
 import {
   Prefs,
   languages,
+  listeningLanguages,
   speak,
   unlockAudio,
   cancelSpeech,
+  prepareBrowserTranslation,
 } from "./studio";
 export function Brand() {
   return (
@@ -72,8 +73,10 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
       <select
         value={p[key]}
         onChange={(e) => {
-          if (key === "listener") unlockAudio();
-          set({ ...p, [key]: e.target.value, ...(key === "listener" ? { voice: true } : {}) });
+          if (key === "listener") { unlockAudio(); cancelSpeech(); }
+          const next = { ...p, [key]: e.target.value };
+          if (key === "listener" || key === "captionLanguage") prepareBrowserTranslation(next);
+          set(next);
         }}
       >
         {Object.entries(items).map(([k, v]) => (
@@ -88,7 +91,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
     <>
       <div className="fields">
         {field("speaker", "Speaking language", languages)}
-        {field("listener", "Listening language", languages)}
+        {field("listener", "Listening language", listeningLanguages)}
         {field("captionLanguage", "Caption language", languages)}
         {field("sign", "Sign language", {
           ISL: "Indian Sign Language",
@@ -103,18 +106,9 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         })}
       </div>
       <div className="audio-choice">
-        <label>
-          Meeting audio
-          <select value={p.voice ? "translated" : "original"} onChange={e => {
-            unlockAudio(); cancelSpeech();
-            set({ ...p, voice: e.target.value === "translated" });
-          }}>
-            <option value="translated">Listen in {languages[p.listener]}</option>
-            <option value="original">Original voices</option>
-          </select>
-        </label>
         <button
           className="subbtn"
+          disabled={p.listener === "original"}
           type="button"
           onClick={async () => {
             try {
@@ -136,7 +130,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         </button>
       </div>
       <small className="note">
-        Turning on your mic starts automatic captions. Language models may download on first use.
+        Vanii detects the language of each phrase. Your speaking language helps with short phrases. The first call downloads speech and translation models.
       </small>
       <details>
         <summary>Caption and audio preferences</summary>

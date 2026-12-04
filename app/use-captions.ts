@@ -1,29 +1,30 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Message, speechText } from "./studio";
 
-export function useCaptions(messages: Message[], target: string) {
-  const [lines, setLines] = useState(new Map<string, string>());
+export function useCaptions(messages: Message[], target: string, live: Message | null) {
+  const cache = useRef(new Map<string, string>());
+  const pending = useRef(new Set<string>());
+  const mounted = useRef(true);
+  const [, refresh] = useState(0);
   useEffect(() => {
-    let current = true;
-    async function update() {
-      for (const m of [...messages].reverse()) {
-        if (m.kind !== "caption" || m.lang === target) continue;
-        const key = target + ":" + m.id;
-        if (lines.has(key)) continue;
-        let text: string;
-        try { text = await speechText(m.text, m.lang, target); }
-        catch { text = ""; }
-        if (!current) return;
-        setLines(previous => {
-          const next = new Map(previous);
-          next.set(key, text);
-          if (next.size > 1000) next.delete(next.keys().next().value!);
-          return next;
-        });
-      }
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    const captions = live ? [live, ...messages.slice().reverse()] : messages;
+    for (const m of captions) {
+      if (!m.kind.startsWith("caption") || m.lang === target) continue;
+      const key = target + ":" + m.id;
+      if (pending.current.has(key) || cache.current.has(key)) continue;
+      pending.current.add(key);
+      void speechText(m.text, m.lang, target).catch(() => "").then(text => {
+        pending.current.delete(key);
+        if (!mounted.current) return;
+        cache.current.set(key, text);
+        if (cache.current.size > 1000) cache.current.delete(cache.current.keys().next().value!);
+        refresh(count => count + 1);
+      });
     }
-    void update();
-    return () => { current = false; };
-  }, [messages, target]);
-  return (m: Message) => m.lang === target ? m.text : lines.get(target + ":" + m.id);
+  }, [messages, live, target]);
+  return (m: Message) => m.lang === target ? m.text : cache.current.get(target + ":" + m.id);
 }

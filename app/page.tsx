@@ -32,6 +32,8 @@ import { MeetingReport, type FinishedMeeting } from "./report";
 import {
   api,
   basePrefs,
+  restorePreferences,
+  listeningLanguages,
   Prefs,
   Session,
   phrases,
@@ -41,6 +43,7 @@ import {
   readLocal,
   speak,
   unlockAudio,
+  prepareBrowserTranslation,
 } from "./studio";
 type Visit = { room: string; title: string; time: number; duration: number };
 export default function Home() {
@@ -131,10 +134,7 @@ function Workspace({
   const [finishedMeeting, setFinishedMeeting] = useState<FinishedMeeting | null>(null);
   useEffect(() => {
     const stored = readLocal<Partial<Prefs>>(prefix + "preferences", {});
-    setPreferences({ ...basePrefs, ...stored,
-      captionLanguage: stored.captionLanguage || stored.listener || basePrefs.captionLanguage,
-      voice: stored.captionLanguage ? (stored.voice ?? true) : true,
-      name: stored.name || account.displayName });
+    setPreferences(restorePreferences(stored, account.displayName));
     setVisits(readLocal(prefix + "visits", []));
     setToday(
       new Intl.DateTimeFormat(undefined, {
@@ -160,6 +160,7 @@ function Workspace({
   async function enter(e: React.FormEvent) {
     e.preventDefault();
     unlockAudio();
+    prepareBrowserTranslation(preferences);
     setBusy(true);
     setFormError("");
     try {
@@ -322,7 +323,7 @@ function Workspace({
                     <dt>
                       <Headphones size={16} />I listen in
                     </dt>
-                    <dd>{languages[preferences.listener]}</dd>
+                    <dd>{listeningLanguages[preferences.listener]}</dd>
                   </div>
                   <div>
                     <dt>
@@ -507,14 +508,13 @@ function Workspace({
                 <summary>
                   <span>Language & accessibility</span>
                   <small>
-                    {languages[preferences.speaker]} · {languages[preferences.listener]}
+                    {languages[preferences.speaker]} · {listeningLanguages[preferences.listener]}
                   </small>
                 </summary>
                 <Choices p={preferences} set={savePreferences} />
               </details>
               <p className="note">
-                Turning on your mic shares your voice and starts automatic captions. Your browser
-                may use its speech service. Language models may download on first use.
+                Turning on your mic shares your voice and starts automatic captions. Speech is recognized on your device. Language models may download on first use.
               </p>
               {formError && (
                 <p role="alert" className="error">
@@ -664,8 +664,7 @@ function Workspace({
               <h3>You control your devices</h3>
               <p>
                 Camera, screen sharing, microphone and speech recognition
-                require your action. Your browser may use its own speech service
-                for captions. Vanii does not record audio or video.
+                require your action. Speech recognition runs on your device. Vanii does not record audio or video.
               </p>
               <h3>Room text and history</h3>
               <p>
