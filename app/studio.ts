@@ -11,7 +11,6 @@ export const basePrefs = {
   captions: true,
   large: false,
   contrast: false,
-  voice: true,
   speed: "1",
   exportText: false,
 };
@@ -36,6 +35,7 @@ export type Message = {
   lang: string;
   time: number;
   exportable: boolean;
+  utterance?: string;
 };
 export const languages: Record<string, string> = {
   en: "English",
@@ -57,6 +57,18 @@ export const languages: Record<string, string> = {
   pt: "Portuguese",
   zh: "Mandarin Chinese",
 };
+export const listeningLanguages: Record<string, string> = { ...languages, original: "Original voices" };
+export function restorePreferences(stored: Partial<Prefs>, name: string): Prefs {
+  const restored = { ...basePrefs };
+  for (const key of Object.keys(basePrefs) as (keyof Prefs)[]) {
+    const value = stored[key];
+    if (typeof value === typeof basePrefs[key]) Object.assign(restored, { [key]: value });
+  }
+  if (!Object.hasOwn(listeningLanguages, restored.listener)) restored.listener = basePrefs.listener;
+  restored.captionLanguage = stored.captionLanguage || (languages[restored.listener] ? restored.listener : basePrefs.captionLanguage);
+  restored.name = restored.name || name;
+  return restored;
+}
 export const phrases = [
   ["Hello", "नमस्ते", "hello"],
   ["Thank you", "धन्यवाद", "thanks"],
@@ -114,6 +126,24 @@ interface LocalTranslator {
   translate: (s: string) => Promise<string>;
 }
 const models = new Map<string, LocalTranslator>();
+const preparing = new Set<string>();
+// Browsers can start offline translator downloads only during a user gesture.
+export function prepareBrowserTranslation(p: Prefs, sources: Iterable<string> = [p.speaker, "en", "hi"]) {
+  const translator = (window as any).Translator;
+  if (!translator || !navigator.userActivation?.isActive) return;
+  for (const target of new Set([p.listener, p.captionLanguage])) {
+    if (target === "original") continue;
+    for (const source of sources) {
+      const key = source + ":" + target;
+      if (source === target || preparing.has(key) || models.has(key)) continue;
+      const options = { sourceLanguage: source, targetLanguage: target };
+      preparing.add(key);
+      void translator.availability(options).then(async (state: string) => {
+        if (state !== "unavailable") models.set(key, await translator.create(options));
+      }).catch(() => {}).finally(() => preparing.delete(key));
+    }
+  }
+}
 export async function translate(s: string, from: string, to: string) {
   if (from === to) return "";
   let model = models.get(from + ":" + to);

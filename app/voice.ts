@@ -33,8 +33,16 @@ let queue: Promise<void> = Promise.resolve();
 let stopCurrent: (() => void) | undefined;
 export function meetingAudio() { return context; }
 export function unlockAudio() {
-  if (!context && window.AudioContext) context = new AudioContext();
-  if (context?.state === "suspended") void context.resume().catch(() => {});
+  const Audio = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if ((!context || context.state === "closed") && Audio) context = new Audio();
+  if (context && context.state !== "running") void context.resume().catch(() => {});
+  if (context) {
+    const primer = context.createBufferSource();
+    primer.buffer = context.createBuffer(1, 1, context.sampleRate);
+    primer.connect(context.destination);
+    primer.onended = () => primer.disconnect();
+    primer.start();
+  }
   window.speechSynthesis?.getVoices();
 }
 export function cancelSpeech() {
@@ -55,13 +63,13 @@ async function play(text: string, lang: string, speed: string, ticket: number) {
   const voice = synth
     ?.getVoices()
     .find((v) => v.lang.toLowerCase().split(/[-_]/)[0] === lang);
-  if (voice) {
+  if (voice && !window.matchMedia("(pointer: coarse)").matches) {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.voice = voice;
     utterance.lang = voice.lang;
     utterance.rate = Number(speed);
     const played = await new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(() => {
+      let timeout = setTimeout(() => {
         finish(false);
         synth.cancel();
       }, 2400);
@@ -70,7 +78,10 @@ async function play(text: string, lang: string, speed: string, ticket: number) {
         resolve(ok);
       };
       stopCurrent = () => finish(true);
-      utterance.onstart = () => clearTimeout(timeout);
+      utterance.onstart = () => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => { finish(false); synth.cancel(); }, Math.max(6000, text.length * 180));
+      };
       utterance.onend = () => finish(true);
       utterance.onerror = () => finish(false);
       synth.speak(utterance);
