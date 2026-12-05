@@ -94,9 +94,11 @@ export function captureSpeech(
     try {
       await context.audioWorklet.addModule("./mic-processor.js");
       if (stopped) return;
-      node = new AudioWorkletNode(context, "vanii-mic", {numberOfOutputs: 0});
+      // The worklet writes silence to its output. A connected output keeps the microphone graph rendering.
+      node = new AudioWorkletNode(context, "vanii-mic", { outputChannelCount: [1] });
       node.port.onmessage = event => sample(event.data);
       input.connect(node);
+      node.connect(context.destination);
     } catch {
       if (stopped) return;
       // Some mobile browsers disable worklets. Preserve both capture paths.
