@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CalendarClock, Captions, Headphones, MicOff, MonitorUp, Video } from "lucide-react";
-import { Brand } from "./ui";
+import { Brand, SpeakerTest } from "./ui";
 import "./welcome.css";
 
 const features = [
@@ -83,7 +83,8 @@ export function Welcome({ invited, children }: { invited: boolean; children: Rea
               </details>
               <details>
                 <summary>Can I check my devices first?</summary>
-                <p>Yes. Open <strong>Device check</strong> in the workspace to preview your camera or test your microphone. Your browser asks for permission when you start a test.</p>
+                <p>Test your speaker here. After signing in, open <strong>Device check</strong> to test your microphone or camera.</p>
+                <SpeakerTest />
               </details>
             </div>
           </div>
