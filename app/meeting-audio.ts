@@ -1,9 +1,11 @@
 import { meetingAudio } from "./voice";
+import { createPlayer, playThroughSpeaker, releasePlayer } from "./speaker";
 
 type Profile = { language: string; relay: boolean; publicKey: string };
 type AudioPeer = {
   language?: string; remoteKey?: string; key?: CryptoKey; sendRelay?: boolean;
-  direct?: MediaStreamAudioSourceNode; track?: MediaStreamTrack; signature?: string; next: number;
+  direct?: HTMLAudioElement; track?: MediaStreamTrack; hasSpeech?: boolean;
+  playing?: boolean; signature?: string; next: number;
   scheduled: Set<AudioBufferSourceNode>; connected: boolean;
 };
 const bytesToString = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -19,6 +21,8 @@ export class MeetingAudio {
   private frames: Float32Array[] = [];
   private sending = false;
   private closed = false;
+  private relayOutput?: MediaStreamAudioDestinationNode;
+  private relayPlayer?: HTMLAudioElement;
 
   constructor(
     private preferences: () => { speaker: string; listener: string },
@@ -38,7 +42,6 @@ export class MeetingAudio {
     const peer = this.peer(id);
     peer.language = value.language;
     peer.sendRelay = value.relay;
-    this.route(peer);
     if (peer.remoteKey === value.publicKey) return;
     const remote = await crypto.subtle.importKey("raw", stringToBytes(value.publicKey),
       { name: "ECDH", namedCurve: "P-256" }, false, []);
@@ -46,31 +49,74 @@ export class MeetingAudio {
       (await this.keyPair).privateKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     peer.remoteKey = value.publicKey;
   }
-  direct(id: string, stream: MediaStream | null, connected: boolean) {
+  direct(id: string, stream: MediaStream | null, hasSpeech: boolean) {
     const peer = this.peer(id);
-    const track = stream?.getAudioTracks()[0];
-    const context = meetingAudio();
-    const receiving = !!(connected && track && !track.muted && track.readyState === "live");
-    if (peer.connected === receiving && peer.track === track) return;
-    peer.direct?.disconnect(); peer.direct = undefined;
+    const track = stream?.getAudioTracks().find(t => t.readyState === "live");
+    const receiving = !!(track && !track.muted && hasSpeech);
+    if (track === peer.track && peer.hasSpeech === receiving) return;
+    if (track !== peer.track) this.stopDirect(peer);
     peer.track = track;
-    peer.connected = receiving;
-    if (peer.connected && track && context)
-      peer.direct = context.createMediaStreamSource(new MediaStream([track]));
+    peer.hasSpeech = receiving;
     this.route(peer);
   }
+  private stopDirect(peer: AudioPeer) {
+    peer.playing = peer.connected = false;
+    if (peer.direct) releasePlayer(peer.direct);
+    peer.direct = undefined;
+  }
+  private stopRelay(peer: AudioPeer) {
+    for (const node of peer.scheduled) node.stop();
+    peer.scheduled.clear();
+    peer.next = 0;
+  }
   private route(peer: AudioPeer) {
-    const original = this.usesOriginal();
-    const context = meetingAudio();
-    peer.direct?.disconnect();
-    if (original && context) peer.direct?.connect(context.destination);
-    if (!original || peer.connected) {
-      for (const node of peer.scheduled) node.stop();
-      peer.scheduled.clear(); peer.next = 0;
+    if (!this.usesOriginal() || !peer.track || peer.track.readyState !== "live") {
+      this.stopDirect(peer);
+      if (!this.usesOriginal()) this.stopRelay(peer);
+      return;
     }
+    if (!peer.direct) {
+      const player = createPlayer();
+      peer.direct = player;
+      player.srcObject = new MediaStream([peer.track]);
+      player.onplaying = () => {
+        if (peer.direct !== player) return;
+        peer.playing = true;
+        this.route(peer);
+      };
+      player.onpause = player.onwaiting = () => {
+        if (peer.direct === player) peer.playing = peer.connected = false;
+      };
+      player.onerror = () => { if (peer.direct === player) this.stopDirect(peer); };
+      void playThroughSpeaker(player).catch(() => {
+        if (peer.direct === player) peer.playing = peer.connected = false;
+      });
+    }
+    // Keep the native stream attached during pauses. Stop the relay only once
+    // the browser is playing and the remote audio receiver has decoded sound.
+    peer.connected = !!(peer.playing && peer.hasSpeech);
+    if (peer.connected) this.stopRelay(peer);
+    peer.direct.muted = !peer.connected && peer.scheduled.size > 0;
   }
   refresh() {
     for (const peer of this.peers.values()) this.route(peer);
+    if (!this.usesOriginal()) this.closeRelayOutput();
+  }
+  private closeRelayOutput() {
+    if (this.relayPlayer) releasePlayer(this.relayPlayer);
+    this.relayOutput?.stream.getTracks().forEach(track => track.stop());
+    this.relayOutput = this.relayPlayer = undefined;
+  }
+  private relayDestination(context: AudioContext) {
+    if (!this.relayOutput) {
+      this.relayOutput = context.createMediaStreamDestination();
+      this.relayPlayer = createPlayer();
+      this.relayPlayer.srcObject = this.relayOutput.stream;
+      void playThroughSpeaker(this.relayPlayer).catch(() => {
+        if (!this.closed) this.report("Tap Enable meeting audio to hear the call.");
+      });
+    }
+    return this.relayOutput;
   }
   async announce(ids: string[]) {
     const publicKey = await this.publicKey;
@@ -122,20 +168,29 @@ export class MeetingAudio {
     for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 127;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(context.destination);
+    source.connect(this.relayDestination(context));
     if (peer.next > context.currentTime + 2) return source.disconnect();
     const start = Math.max(context.currentTime + 0.03, peer.next);
     peer.next = start + buffer.duration;
     peer.scheduled.add(source);
-    source.onended = () => { source.disconnect(); peer.scheduled.delete(source); };
+    if (peer.direct) peer.direct.muted = true;
+    source.onended = () => {
+      source.disconnect();
+      peer.scheduled.delete(source);
+      if (!peer.scheduled.size && peer.direct) peer.direct.muted = false;
+    };
     source.start(start);
   }
   remove(id: string) {
     const peer = this.peers.get(id);
-    peer?.direct?.disconnect();
-    for (const node of peer?.scheduled || []) node.stop();
+    if (peer) { this.stopDirect(peer); this.stopRelay(peer); }
     this.peers.delete(id);
   }
   retain(ids: Set<string>) { for (const id of this.peers.keys()) if (!ids.has(id)) this.remove(id); }
-  close() { this.closed = true; this.retain(new Set()); this.resetCapture(); }
+  close() {
+    this.closed = true;
+    this.retain(new Set());
+    this.resetCapture();
+    this.closeRelayOutput();
+  }
 }

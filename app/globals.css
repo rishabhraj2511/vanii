@@ -1728,6 +1728,8 @@ footer {
   display: block;
   margin: 8px 0 14px;
 }
+.mic-level { display: inline-flex; align-items: center; gap: 0.4rem; }
+.mic-level meter { width: 3.5rem; }
 .voice-status {
   font-size: 0.86rem;
   color: #534a63;

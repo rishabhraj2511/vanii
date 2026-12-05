@@ -3,7 +3,7 @@ type Peer = {
   stream: MediaStream;
   pending: RTCIceCandidateInit[];
   lastOffer: number;
-  packets: number;
+  energy: number;
   receivedAt: number;
 };
 export class MeetingMedia {
@@ -32,7 +32,7 @@ export class MeetingMedia {
       iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
     const stream = new MediaStream();
-    const entry: Peer = { pc, stream, pending: [], lastOffer: 0, packets: 0, receivedAt: 0 };
+    const entry: Peer = { pc, stream, pending: [], lastOffer: 0, energy: 0, receivedAt: 0 };
     this.peers.set(id, entry);
     pc.onicecandidate = (event) => {
       if (event.candidate && !this.closed) {
@@ -43,7 +43,7 @@ export class MeetingMedia {
     };
     const display = () => {
       if (!this.closed && this.peers.get(id) === entry)
-        this.display(id, stream, Date.now() - entry.receivedAt < 3000);
+        this.display(id, stream, Date.now() - entry.receivedAt < 8000);
     };
     pc.ontrack = (event) => {
       if (!stream.getTrackById(event.track.id)) stream.addTrack(event.track);
@@ -60,15 +60,18 @@ export class MeetingMedia {
     const receiver = peer?.pc.getReceivers().find(r => r.track?.kind === "audio");
     if (!peer || !receiver) return;
     try {
-      const stats = await receiver.getStats();
+      const stats = await (receiver.getStats?.() ?? peer.pc.getStats(receiver.track));
       stats.forEach(row => {
-        if (row.type !== "inbound-rtp" || row.packetsReceived === undefined) return;
-        if (row.packetsReceived > peer.packets) peer.receivedAt = Date.now();
-        peer.packets = row.packetsReceived;
+        if (row.type !== "inbound-rtp" || (row.kind && row.kind !== "audio")) return;
+        // Comfort-noise and muted RTP packets also advance the packet count.
+        const energy = row.totalAudioEnergy;
+        if (row.audioLevel > 0.001 || (Number.isFinite(energy) && energy > peer.energy + 1e-8))
+          peer.receivedAt = Date.now();
+        if (Number.isFinite(energy)) peer.energy = energy;
       });
     } catch { /* Keep the relay available when receiver statistics are unavailable. */ }
     if (!this.closed && this.peers.get(id) === peer)
-      this.display(id, peer.stream, Date.now() - peer.receivedAt < 3000);
+      this.display(id, peer.stream, Date.now() - peer.receivedAt < 8000);
   }
 
   private async offer(id: string, peer: Peer) {
@@ -136,7 +139,7 @@ export class MeetingMedia {
         type === "screen"
           ? await devices.getDisplayMedia({ video: true })
           : await devices.getUserMedia(
-              type === "audio" ? { audio: { echoCancellation: true, noiseSuppression: true } } : { video: true },
+              type === "audio" ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: true },
             );
       const track = stream.getTracks()[0];
       if (this.closed) {

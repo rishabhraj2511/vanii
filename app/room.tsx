@@ -39,7 +39,8 @@ import {
 } from "./studio";
 import { captureSpeech } from "./speech-capture";
 import { MeetingAudio } from "./meeting-audio";
-import { meetingAudio } from "./voice";
+import { closeVoice, meetingAudio } from "./voice";
+import { speakerBlocked } from "./speaker";
 import { useCaptions } from "./use-captions";
 import { MeetingMedia } from "./rtc";
 import { meetingFetch } from "./transport";
@@ -129,6 +130,8 @@ export function Room({
   const [spoken, setSpoken] = useState("");
   const [micStatus, setMicStatus] = useState("");
   const [blockedAudio, setBlockedAudio] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [lastVoice, setLastVoice] = useState<{ text: string; language: string } | null>(null);
   const [caption, setCaption] = useState<Message | null>(null);
   const captionText = useCaptions(messages, p.captionLanguage, caption);
   const liveCaptionText = caption ? captionText(caption) : undefined;
@@ -173,7 +176,8 @@ export function Room({
     const audio = new MeetingAudio(() => pref.current, post, msg => { if (alive) setNotice(msg); });
     roomAudio.current = audio;
     const context = meetingAudio();
-    const checkAudio = () => setBlockedAudio(!context || context.state !== "running");
+    const checkAudio = () => setBlockedAudio(speakerBlocked() || meetingAudio()?.state !== "running");
+    window.addEventListener("vanii:speaker", checkAudio);
     const resumeAudio = () => {
       if (document.visibilityState === "visible" && context && context.state !== "running")
         void context.resume().then(checkAudio, checkAudio);
@@ -315,8 +319,11 @@ export function Room({
             const result = await voiceText;
             if (!stillListening()) return;
             if (!result.ok) throw Error("Voice translation could not load for " + languages[target] + ". Check your connection or choose Original voices.");
-            await speak(result.value, target, pref.current.speed);
-            if (stillListening()) setSpoken(e.name + " · Played in " + languages[target]);
+            setLastVoice({ text: result.value, language: target });
+            await speak(result.value, target, pref.current.speed, () => {
+              if (stillListening()) setSpoken(e.name + " · Playing in " + languages[target]);
+            });
+            if (stillListening()) setSpoken("");
           }).catch(error => { if (stillListening()) { setSpoken(""); setNotice(error.message); } });
 
         }
@@ -350,8 +357,9 @@ export function Room({
       document.removeEventListener("visibilitychange", resumeAudio);
       window.removeEventListener("pointerdown", resumeAudio);
       context?.removeEventListener("statechange", checkAudio);
+      window.removeEventListener("vanii:speaker", checkAudio);
       audio.close(); roomAudio.current = null;
-      cancelSpeech(); closeLanguageModels();
+      closeVoice(); closeLanguageModels();
     };
   }, [s.id]);
   useEffect(() => {
@@ -372,13 +380,19 @@ export function Room({
       void action(line.partial ? "caption_partial" : "caption", {
         text: line.text, lang: line.language, utterance: line.utterance,
       });
-    }, setMicStatus, frame => audio.capture(frame));
+    }, setMicStatus, frame => {
+      audio.capture(frame);
+      let power = 0;
+      for (const value of frame) power += value * value;
+      setMicLevel(Math.min(10, Math.round(Math.sqrt(power / frame.length) * 55)));
+    });
     return () => { stop(); audio.resetCapture(); };
   }, [flags.audio, p.speaker, s.id]);
   useEffect(() => {
     voiceEpoch.current++;
     cancelSpeech();
     setSpoken("");
+    setLastVoice(null);
     roomAudio.current?.refresh();
   }, [p.listener]);
   useEffect(() => {
@@ -607,11 +621,23 @@ export function Room({
             </div>
             <div className="actions">
               <span role="status"><Captions size={16} /> {flags.audio ? micStatus : "Mic off · Unmute to share automatic captions"}</span>
+              {flags.audio && <label className="mic-level">Mic level <meter aria-label="Microphone input level" min={0} max={10} value={micLevel} /></label>}
+              {lastVoice?.language === p.listener && <button onClick={() => {
+                unlockAudio();
+                cancelSpeech();
+                setNotice("");
+                void speak(lastVoice.text, lastVoice.language, p.speed).catch(error => setNotice(error.message));
+              }}>Replay translation</button>}
               {blockedAudio && <button onClick={async () => {
                 unlockAudio();
+                setNotice("");
+                if (lastVoice?.language === p.listener) {
+                  cancelSpeech();
+                  void speak(lastVoice.text, lastVoice.language, p.speed).catch(error => setNotice(error.message));
+                }
                 await meetingAudio()?.resume().catch(() => {});
                 roomAudio.current?.refresh();
-                setBlockedAudio(meetingAudio()?.state !== "running");
+                setBlockedAudio(speakerBlocked() || meetingAudio()?.state !== "running");
               }}>Enable meeting audio</button>}
               <button onClick={() => setModal("My preferences")}>
                 <Languages size={16} /> {listeningLanguages[p.listener]}

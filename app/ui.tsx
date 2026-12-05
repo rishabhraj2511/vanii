@@ -17,6 +17,8 @@ import {
   cancelSpeech,
   prepareBrowserTranslation,
 } from "./studio";
+import { selectSpeaker, selectedSpeaker } from "./speaker";
+
 export function Brand() {
   return (
     <span className="brand">
@@ -63,6 +65,26 @@ export function Modal({
 }
 export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
   const [note, setNote] = useState("");
+  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [output, setOutput] = useState(selectedSpeaker);
+  useEffect(() => {
+    const devices = navigator.mediaDevices;
+    if (!devices?.enumerateDevices || typeof HTMLMediaElement.prototype.setSinkId !== "function") return;
+    let active = true;
+    const refresh = async () => {
+      const list = await devices.enumerateDevices().catch(() => []);
+      if (active) setOutputs(list.filter(d => d.kind === "audiooutput" && d.deviceId && d.deviceId !== "default"));
+    };
+    void refresh();
+    const update = () => setOutput(selectedSpeaker());
+    devices.addEventListener("devicechange", refresh);
+    window.addEventListener("vanii:output-change", update);
+    return () => {
+      active = false;
+      devices.removeEventListener("devicechange", refresh);
+      window.removeEventListener("vanii:output-change", update);
+    };
+  }, []);
   const field = (
     key: "speaker" | "listener" | "captionLanguage" | "sign" | "mode" | "speed",
     label: string,
@@ -106,27 +128,37 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         })}
       </div>
       <div className="audio-choice">
+        {outputs.length > 0 && <label>Speaker
+          <select value={output} onChange={async e => {
+            const id = e.target.value;
+            try { await selectSpeaker(id); setOutput(id); setNote(""); }
+            catch (error) { setNote((error as Error).message); }
+          }}>
+            <option value="">System default</option>
+            {outputs.map((d, index) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Speaker " + (index + 1)}</option>)}
+          </select>
+        </label>}
         <button
           className="subbtn"
-          disabled={p.listener === "original"}
           type="button"
           onClick={async () => {
             try {
               unlockAudio();
               cancelSpeech();
               setNote("Playing voice…");
+              const language = p.listener === "original" ? p.speaker : p.listener;
               const sample =
-                new Intl.DisplayNames([p.listener], { type: "language" }).of(
-                  p.listener,
-                ) || languages[p.listener];
-              await speak(sample, p.listener, p.speed);
-              setNote("Voice test complete.");
+                new Intl.DisplayNames([language], { type: "language" }).of(
+                  language,
+                ) || languages[language];
+              await speak(sample, language, p.speed);
+              setNote("Test finished. If you heard nothing, check the selected output and media volume.");
             } catch (e) {
               setNote((e as Error).message);
             }
           }}
         >
-          Test voice
+          Test speaker
         </button>
       </div>
       <small className="note">
