@@ -144,31 +144,36 @@ export function prepareBrowserTranslation(p: Prefs, sources: Iterable<string> = 
     }
   }
 }
-export async function translate(s: string, from: string, to: string) {
+async function translateOnDevice(text: string, from: string, to: string) {
+  const key = from + ":" + to;
+  let model = models.get(key);
+  const translator = (window as any).Translator;
+  if (!model && translator) {
+    const options = { sourceLanguage: from, targetLanguage: to };
+    if (await translator.availability(options) === "available") {
+      model = await translator.create(options) as LocalTranslator;
+      models.set(key, model);
+    }
+  }
+  return model ? model.translate(text) : "";
+}
+
+export async function translate(text: string, from: string, to: string) {
   if (from === to) return "";
-  let model = models.get(from + ":" + to);
-  const T = (window as any).Translator;
-  if (!model && T) {
-    try {
-      const options = { sourceLanguage: from, targetLanguage: to };
-      if ((await T.availability(options)) === "available") {
-        model = (await T.create(options)) as LocalTranslator;
-        models.set(from + ":" + to, model);
-      }
-    } catch {}
+  if ([from, to].every(lang => lang === "hi" || lang === "en")) {
+    const phrase = phrases.find(pair => normalize(pair[from === "en" ? 0 : 1]) === normalize(text));
+    if (phrase) return phrase[to === "en" ? 0 : 1];
   }
-  if (model) {
-    try {
-      return await model.translate(s);
-    } catch {}
-  }
-  if ([from, to].every((l) => ["hi", "en"].includes(l))) {
-    const p = phrases.find(
-      (p) => normalize(p[from === "en" ? 0 : 1]) === normalize(s),
-    );
-    if (p) return p[to === "en" ? 0 : 1];
-  }
-  return "";
+  if (!(window as any).Translator && !models.has(from + ":" + to)) return "";
+  // A native translator can leave availability or translation pending on first use.
+  // Let speech continue with the worker if the browser does not answer in time.
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      translateOnDevice(text, from, to).catch(() => ""),
+      new Promise<string>(resolve => { timeout = setTimeout(() => resolve(""), 2000); }),
+    ]);
+  } finally { clearTimeout(timeout); }
 }
 const languageWorker = new LanguageWorker();
 const pendingTranslations = new Map<string, Promise<string>>();

@@ -12,12 +12,11 @@ import {
   Prefs,
   languages,
   listeningLanguages,
-  speak,
   unlockAudio,
   cancelSpeech,
   prepareBrowserTranslation,
 } from "./studio";
-import { selectSpeaker, selectedSpeaker } from "./speaker";
+import { selectSpeaker, selectedSpeaker, testSpeaker } from "./speaker";
 
 export function Brand() {
   return (
@@ -63,6 +62,26 @@ export function Modal({
     </dialog>
   );
 }
+export function SpeakerTest() {
+  const [tested, setTested] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function test(alternate = false) {
+    setBusy(true);
+    setMessage("Listen for two tones.");
+    try {
+      await testSpeaker(alternate);
+      setMessage("If you heard both tones, this output is ready for the meeting.");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); setTested(true); }
+  }
+  return <div>
+    <button type="button" className="subbtn" disabled={busy} onClick={() => void test()}>Test speaker</button>
+    {tested && <button type="button" className="subbtn" disabled={busy} onClick={() => void test(true)}>Try other audio output</button>}
+    <small className="note" role="status">{message}</small>
+  </div>;
+}
+
 export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
   const [note, setNote] = useState("");
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
@@ -138,28 +157,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
             {outputs.map((d, index) => <option key={d.deviceId} value={d.deviceId}>{d.label || "Speaker " + (index + 1)}</option>)}
           </select>
         </label>}
-        <button
-          className="subbtn"
-          type="button"
-          onClick={async () => {
-            try {
-              unlockAudio();
-              cancelSpeech();
-              setNote("Playing voice…");
-              const language = p.listener === "original" ? p.speaker : p.listener;
-              const sample =
-                new Intl.DisplayNames([language], { type: "language" }).of(
-                  language,
-                ) || languages[language];
-              await speak(sample, language, p.speed);
-              setNote("Test finished. If you heard nothing, check the selected output and media volume.");
-            } catch (e) {
-              setNote((e as Error).message);
-            }
-          }}
-        >
-          Test speaker
-        </button>
+        <SpeakerTest />
       </div>
       <small className="note">
         Vanii detects the language of each phrase. Your speaking language helps with short phrases. The first call downloads speech and translation models.
@@ -269,6 +267,7 @@ export function DeviceCheck() {
         <video ref={v} autoPlay muted playsInline />
       </div>
       <p aria-live="polite">{note}</p>
+      <SpeakerTest />
       <meter aria-label="Microphone input level" max="100" value={level} />
       <div className="actions">
         <button onClick={() => test("camera")}>

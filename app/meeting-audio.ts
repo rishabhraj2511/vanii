@@ -1,11 +1,10 @@
-import { meetingAudio } from "./voice";
-import { createPlayer, playThroughSpeaker, releasePlayer } from "./speaker";
+import { meetingAudio, meetingOutput, speakerBlocked } from "./speaker";
 
 type Profile = { language: string; relay: boolean; publicKey: string };
 type AudioPeer = {
   language?: string; remoteKey?: string; key?: CryptoKey; sendRelay?: boolean;
-  direct?: HTMLAudioElement; track?: MediaStreamTrack; hasSpeech?: boolean;
-  playing?: boolean; signature?: string; next: number;
+  input?: MediaStreamAudioSourceNode; meter?: AnalyserNode; gain?: GainNode;
+  wave?: Float32Array<ArrayBuffer>; track?: MediaStreamTrack; heardAt?: number; signature?: string; next: number;
   scheduled: Set<AudioBufferSourceNode>; connected: boolean;
 };
 const bytesToString = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -21,8 +20,6 @@ export class MeetingAudio {
   private frames: Float32Array[] = [];
   private sending = false;
   private closed = false;
-  private relayOutput?: MediaStreamAudioDestinationNode;
-  private relayPlayer?: HTMLAudioElement;
 
   constructor(
     private preferences: () => { speaker: string; listener: string },
@@ -52,17 +49,22 @@ export class MeetingAudio {
   direct(id: string, stream: MediaStream | null, hasSpeech: boolean) {
     const peer = this.peer(id);
     const track = stream?.getAudioTracks().find(t => t.readyState === "live");
-    const receiving = !!(track && !track.muted && hasSpeech);
-    if (track === peer.track && peer.hasSpeech === receiving) return;
     if (track !== peer.track) this.stopDirect(peer);
     peer.track = track;
-    peer.hasSpeech = receiving;
     this.route(peer);
+    if (!peer.meter || !peer.wave || !peer.gain) return;
+    peer.meter.getFloatTimeDomainData(peer.wave);
+    if (hasSpeech && !track?.muted && peer.wave.some(value => Math.abs(value) > 0.001))
+      peer.heardAt = Date.now();
+    // RTP statistics alone cannot tell whether this track reached the sound graph.
+    peer.connected = !!(hasSpeech && !speakerBlocked() && Date.now() - (peer.heardAt || 0) < 8000);
+    if (peer.connected) this.stopRelay(peer);
+    peer.gain.gain.value = peer.scheduled.size ? 0 : 1;
   }
   private stopDirect(peer: AudioPeer) {
-    peer.playing = peer.connected = false;
-    if (peer.direct) releasePlayer(peer.direct);
-    peer.direct = undefined;
+    peer.input?.disconnect(); peer.meter?.disconnect(); peer.gain?.disconnect();
+    peer.input = peer.meter = peer.gain = undefined;
+    peer.wave = undefined; peer.heardAt = 0; peer.connected = false;
   }
   private stopRelay(peer: AudioPeer) {
     for (const node of peer.scheduled) node.stop();
@@ -70,53 +72,23 @@ export class MeetingAudio {
     peer.next = 0;
   }
   private route(peer: AudioPeer) {
-    if (!this.usesOriginal() || !peer.track || peer.track.readyState !== "live") {
+    const context = meetingAudio();
+    if (!this.usesOriginal() || !peer.track || peer.track.readyState !== "live" || !context) {
       this.stopDirect(peer);
       if (!this.usesOriginal()) this.stopRelay(peer);
       return;
     }
-    if (!peer.direct) {
-      const player = createPlayer();
-      peer.direct = player;
-      player.srcObject = new MediaStream([peer.track]);
-      player.onplaying = () => {
-        if (peer.direct !== player) return;
-        peer.playing = true;
-        this.route(peer);
-      };
-      player.onpause = player.onwaiting = () => {
-        if (peer.direct === player) peer.playing = peer.connected = false;
-      };
-      player.onerror = () => { if (peer.direct === player) this.stopDirect(peer); };
-      void playThroughSpeaker(player).catch(() => {
-        if (peer.direct === player) peer.playing = peer.connected = false;
-      });
-    }
-    // Keep the native stream attached during pauses. Stop the relay only once
-    // the browser is playing and the remote audio receiver has decoded sound.
-    peer.connected = !!(peer.playing && peer.hasSpeech);
-    if (peer.connected) this.stopRelay(peer);
-    peer.direct.muted = !peer.connected && peer.scheduled.size > 0;
+    if (peer.input) return;
+    peer.input = context.createMediaStreamSource(new MediaStream([peer.track]));
+    peer.meter = context.createAnalyser();
+    peer.meter.fftSize = 2048;
+    peer.wave = new Float32Array(peer.meter.fftSize);
+    peer.gain = context.createGain();
+    peer.gain.gain.value = peer.scheduled.size ? 0 : 1;
+    peer.input.connect(peer.meter).connect(peer.gain).connect(meetingOutput());
   }
   refresh() {
     for (const peer of this.peers.values()) this.route(peer);
-    if (!this.usesOriginal()) this.closeRelayOutput();
-  }
-  private closeRelayOutput() {
-    if (this.relayPlayer) releasePlayer(this.relayPlayer);
-    this.relayOutput?.stream.getTracks().forEach(track => track.stop());
-    this.relayOutput = this.relayPlayer = undefined;
-  }
-  private relayDestination(context: AudioContext) {
-    if (!this.relayOutput) {
-      this.relayOutput = context.createMediaStreamDestination();
-      this.relayPlayer = createPlayer();
-      this.relayPlayer.srcObject = this.relayOutput.stream;
-      void playThroughSpeaker(this.relayPlayer).catch(() => {
-        if (!this.closed) this.report("Tap Enable meeting audio to hear the call.");
-      });
-    }
-    return this.relayOutput;
   }
   async announce(ids: string[]) {
     const publicKey = await this.publicKey;
@@ -168,16 +140,16 @@ export class MeetingAudio {
     for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 127;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.relayDestination(context));
+    source.connect(meetingOutput());
     if (peer.next > context.currentTime + 2) return source.disconnect();
     const start = Math.max(context.currentTime + 0.03, peer.next);
     peer.next = start + buffer.duration;
     peer.scheduled.add(source);
-    if (peer.direct) peer.direct.muted = true;
+    if (peer.gain) peer.gain.gain.value = 0;
     source.onended = () => {
       source.disconnect();
       peer.scheduled.delete(source);
-      if (!peer.scheduled.size && peer.direct) peer.direct.muted = false;
+      if (!peer.scheduled.size && peer.gain) peer.gain.gain.value = 1;
     };
     source.start(start);
   }
@@ -191,6 +163,5 @@ export class MeetingAudio {
     this.closed = true;
     this.retain(new Set());
     this.resetCapture();
-    this.closeRelayOutput();
   }
 }

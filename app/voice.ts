@@ -1,4 +1,5 @@
-import { createPlayer, playThroughSpeaker, releasePlayer, retrySpeakerStreams } from "./speaker";
+import { closeOutput, meetingAudio, meetingOutput, speakerBlocked } from "./speaker";
+export { meetingAudio, unlockAudio } from "./speaker";
 
 let worker: Worker | undefined;
 type AudioResult = { samples: Int16Array; sampleRate: number };
@@ -28,42 +29,9 @@ function renderVoice(text: string, language: string): Promise<AudioResult> {
     current.postMessage({ text, language }, [port2]);
   });
 }
-let context: AudioContext | undefined;
-let player: HTMLAudioElement | undefined;
-let primerUrl: string | undefined;
 let generation = 0;
 let queue: Promise<void> = Promise.resolve();
 let stopCurrent: (() => void) | undefined;
-export function meetingAudio() { return context; }
-
-function waveUrl(samples: Int16Array, rate: number) {
-  const header = new ArrayBuffer(44), view = new DataView(header);
-  const tag = (offset: number, name: string) => {
-    for (let i = 0; i < name.length; i++) view.setUint8(offset + i, name.charCodeAt(i));
-  };
-  tag(0, "RIFF"); view.setUint32(4, 36 + samples.byteLength, true);
-  tag(8, "WAVE"); tag(12, "fmt "); view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  tag(36, "data"); view.setUint32(40, samples.byteLength, true);
-  return URL.createObjectURL(new Blob([header, new Int16Array(samples)], { type: "audio/wav" }));
-}
-
-export function unlockAudio() {
-  const Audio = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if ((!context || context.state === "closed") && Audio) context = new Audio();
-  if (context && context.state !== "running") void context.resume().catch(() => {});
-  // Reuse this element after the join gesture. Mobile browsers grant playback per element.
-  player ||= createPlayer();
-  if (!stopCurrent && (player.paused || player.ended)) {
-    primerUrl ||= waveUrl(new Int16Array(800), 16000);
-    player.src = primerUrl;
-    void playThroughSpeaker(player).catch(() => {});
-  }
-  retrySpeakerStreams();
-}
-
 export function cancelSpeech() {
   generation++;
   stopCurrent?.();
@@ -72,10 +40,7 @@ export function cancelSpeech() {
 
 export function closeVoice() {
   cancelSpeech();
-  if (player) releasePlayer(player);
-  player = undefined;
-  if (primerUrl) URL.revokeObjectURL(primerUrl);
-  primerUrl = undefined;
+  closeOutput();
   worker?.terminate(); worker = undefined;
 }
 
@@ -84,31 +49,29 @@ async function play(text: string, lang: string, speed: string, ticket: number, s
   const { samples, sampleRate } = await renderVoice(text, lang === "zh" ? "cmn" : lang);
   if (ticket !== generation) return;
   if (!samples.some(sample => Math.abs(sample) > 8)) throw Error("This voice produced silent audio.");
-  const audio = player ||= createPlayer();
-  const url = waveUrl(samples, sampleRate);
-  audio.src = url;
-  audio.playbackRate = Number(speed) || 1;
+  const context = meetingAudio();
+  if (!context || speakerBlocked()) throw Error("Tap Enable meeting audio, then replay the translation.");
+  const buffer = context.createBuffer(1, samples.length, sampleRate);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = Number(speed) || 1;
+  source.connect(meetingOutput());
   return new Promise<void>((resolve, reject) => {
-    let finished = false;
     const finish = (error?: Error) => {
-      if (finished) return;
-      finished = true;
       clearTimeout(timer);
-      audio.onended = audio.onerror = audio.onplaying = null;
-      audio.pause();
-      URL.revokeObjectURL(url);
+      source.onended = null;
+      source.stop(); source.disconnect();
       stopCurrent = undefined;
       if (error) reject(error); else resolve();
     };
-    const timer = setTimeout(() => finish(Error("Playback stalled. Check the speaker and replay the translation.")),
-      10000 + samples.length / sampleRate / audio.playbackRate * 1000);
+    const timer = setTimeout(() => finish(Error("Playback paused. Enable meeting audio and replay the translation.")),
+      3000 + buffer.duration * 1000 / source.playbackRate.value);
     stopCurrent = () => finish();
-    audio.onplaying = () => started?.();
-    audio.onerror = () => finish(Error("This speaker could not play the audio."));
-    audio.onended = () => finish(audio.currentTime > 0 ? undefined : Error("Playback did not start."));
-    void playThroughSpeaker(audio).catch(() => {
-      if (stopCurrent && audio.src === url) finish(Error("Tap Replay translation or test your speaker to enable sound."));
-    });
+    source.onended = () => finish();
+    source.start();
+    started?.();
   });
 }
 

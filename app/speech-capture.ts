@@ -10,7 +10,7 @@ export function captureSpeech(
 ) {
   const asr = new LanguageWorker();
   const hindi = new LanguageWorker("./hindi-speech.js", "classic");
-  const detector = new Worker("./speech-detector.js", { type: "module" });
+  let detector: Worker | undefined;
   const captureId = crypto.randomUUID();
   const queue: Segment[] = [];
   const initialFrames: Float32Array[] = [];
@@ -22,7 +22,7 @@ export function captureSpeech(
   function unavailable() {
     if (stopped || failed) return;
     failed = true;
-    detector.terminate(); asr.close(); hindi.close();
+    detector?.terminate(); asr.close(); hindi.close();
     queue.length = initialFrames.length = 0;
     status("Speech processing could not load. Check the connection and restart the mic.");
   }
@@ -46,34 +46,38 @@ export function captureSpeech(
     } catch { unavailable(); }
     finally { busy = false; }
   }
-  detector.onerror = unavailable;
-  detector.onmessage = ({ data }) => {
-    if (stopped || failed) return;
-    if (data.type === "error") return unavailable();
-    if (data.type === "ready") {
-      detecting = true;
-      for (const frame of initialFrames.splice(0)) detector.postMessage(frame, [frame.buffer]);
-      if (ready) status("Automatic captions on");
-      return;
-    }
-    if (data.type === "start") return;
-    if (data.type === "partial" && (busy || !ready || queue.length)) return;
-    if (queue.length >= 8) {
-      queue.shift();
-      status("Transcription is catching up. Some earlier speech may be missed.");
-    }
-    queue.push(data);
-    void drain();
-  };
-  status("Preparing speech recognition on this device…");
-  const preparation = [asr.run({ type: "prepare", lang: hint })];
-  if (hint === "hi") preparation.push(hindi.run({ type: "prepare" }));
-  void Promise.all(preparation).then(() => {
-    if (stopped || failed) return;
-    ready = true;
-    if (detecting) status("Automatic captions on");
-    void drain();
-  }).catch(unavailable);
+  function startRecognition() {
+    const worker = new Worker("./speech-detector.js", { type: "module" });
+    detector = worker;
+    worker.onerror = unavailable;
+    worker.onmessage = ({ data }) => {
+      if (stopped || failed) return;
+      if (data.type === "error") return unavailable();
+      if (data.type === "ready") {
+        detecting = true;
+        for (const frame of initialFrames.splice(0)) worker.postMessage(frame, [frame.buffer]);
+        if (ready) status("Automatic captions on");
+        return;
+      }
+      if (data.type === "start") return;
+      if (data.type === "partial" && (busy || !ready || queue.length)) return;
+      if (queue.length >= 8) {
+        queue.shift();
+        status("Transcription is catching up. Some earlier speech may be missed.");
+      }
+      queue.push(data);
+      void drain();
+    };
+    status("Preparing speech recognition on this device…");
+    const preparation = [asr.run({ type: "prepare", lang: hint })];
+    if (hint === "hi") preparation.push(hindi.run({ type: "prepare" }));
+    void Promise.all(preparation).then(() => {
+      if (stopped || failed) return;
+      ready = true;
+      if (detecting) status("Automatic captions on");
+      void drain();
+    }).catch(unavailable);
+  }
 
   function sample(frame: Float32Array) {
     if (stopped || !track.enabled || track.readyState !== "live") return;
@@ -81,7 +85,7 @@ export function captureSpeech(
     if (failed) return;
     // The relay owns the original frame until its packet is complete.
     const copy = frame.slice();
-    if (detecting) detector.postMessage(copy, [copy.buffer]);
+    if (detecting) detector?.postMessage(copy, [copy.buffer]);
     else {
       if (initialFrames.length >= 25) initialFrames.shift();
       initialFrames.push(copy);
@@ -95,7 +99,7 @@ export function captureSpeech(
       await context.audioWorklet.addModule("./mic-processor.js");
       if (stopped) return;
       // The worklet writes silence to its output. A connected output keeps the microphone graph rendering.
-      node = new AudioWorkletNode(context, "vanii-mic", { outputChannelCount: [1] });
+      node = new AudioWorkletNode(context, "vanii-mic", { channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1] });
       node.port.onmessage = event => sample(event.data);
       input.connect(node);
       node.connect(context.destination);
@@ -116,10 +120,13 @@ export function captureSpeech(
       input.connect(processor); processor.connect(context.destination);
     }
   }
-  void connect().catch(unavailable);
+  void connect().catch(() => {
+    if (!stopped) status("No microphone samples received. Check the selected input or restart the mic.");
+  });
+  try { startRecognition(); } catch { unavailable(); }
   return () => {
     stopped = true;
-    detector.terminate(); asr.close(); hindi.close();
+    detector?.terminate(); asr.close(); hindi.close();
     input?.disconnect(); node?.port.close(); node?.disconnect(); processor?.disconnect();
     if (processor) processor.onaudioprocess = null;
     initialFrames.length = queue.length = 0;
