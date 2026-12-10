@@ -1917,3 +1917,9 @@ body:has(.studio-workspace) {
   }
 
 }
+
+.sign-panel { display: grid; gap: .65rem; padding: 1rem; margin-block: .75rem; border: 1px solid #dedbe5; border-radius: .85rem; background: #faf9fc; }
+.sign-panel small, .sign-video span { color: #514b5f; }
+.sign-panel button { justify-self: start; }
+.sign-video { display: grid; gap: .35rem; }
+.sign-video video { width: min(100%, 22rem); max-height: 13rem; border-radius: .65rem; background: #16141b; }

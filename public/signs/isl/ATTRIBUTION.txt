@@ -1,0 +1,8 @@
+Indian Sign Language Dictionary (till January 2024)
+Indian Sign Language Research and Training Centre (ISLRTC), Government of India
+https://www.data.gov.in/resource/indian-sign-language-dictionary-till-january-2024
+
+Re-encoded source collection and license information
+https://huggingface.co/datasets/suneetpaul/Indian_Sign_Language_Data.gov_Rencoded/tree/9201bce360c7daf0dd9d6842d9cc6907c907f347
+
+The Vanii excerpts have been resized, muted and converted to WebM for browser playback.

@@ -6,7 +6,6 @@ import {
   CircleUserRound,
   LogOut,
   CalendarClock,
-  ChevronRight,
   Captions,
   Clock3,
   Hand,
@@ -25,6 +24,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { Brand, Modal, Choices, DeviceCheck } from "./ui";
+import { SignStudio } from "./signs";
 import { Room } from "./room";
 import { Account, currentAccount, logOut, SignIn } from "./google-connection";
 import { SchedulePanel } from "./schedule";
@@ -219,7 +219,7 @@ function Workspace({
     {
       Icon: Hand,
       title: "Sign language",
-      desc: "Explore everyday phrases in Indian Sign Language.",
+      desc: "Watch everyday signs in Indian, American or British Sign Language.",
       action: "Sign language studio",
       color: "mint",
       linkLabel: "Browse signs",
@@ -615,30 +615,7 @@ function Workspace({
               </div>
             </>
           )}
-          {modal === "Sign language studio" && (
-            <>
-              <p>
-                Explore Indian Sign Language with dictionary videos. Open a
-                phrase to watch its sign.
-              </p>
-              <div className="signlist">
-                {phrases
-                  .filter((v) => v[2])
-                  .map((v) => (
-                    <a
-                      key={v[2]}
-                      href={"https://usesignify.org/signs/" + v[2]}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <Hand size={17} />
-                      {v[0]} <small>{v[1]}</small>
-                      <ChevronRight size={15} />
-                    </a>
-                  ))}
-              </div>
-            </>
-          )}
+          {modal === "Sign language studio" && <SignStudio preferred={preferences.sign} />}
           {modal === "How Vanii works" && (
             <>
               <h3>Start or join a room</h3>

@@ -44,7 +44,7 @@ async function analyze(frame) {
   if (!active && voiced >= 7) { active = true; self.postMessage({ type: "start", sequence }); }
   // Keep clauses together for translation. While a person is still speaking,
   // send the growing line to readers without voicing it twice.
-  if (active && (clip.length === 60 || (clip.length > 60 && (clip.length - 60) % 90 === 0)))
+  if (active && (clip.length >= 30 && (clip.length - 30) % 40 === 0))
     deliver("partial");
   if (quiet < 14 && clip.length < 375) return;
   if (active && voiced >= 8) deliver("final");
