@@ -1,0 +1,148 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import dictionary from "./sign-dictionary.json";
+import { Message, signLanguages, speechText } from "./studio";
+
+const dictionaries: Record<string, Record<string, string>> = dictionary;
+const cameraWords = "hello, yes, no, thank you, please, help, sorry, wait";
+
+type Clip = { word: string; url?: string };
+function clipsFor(english: string, language: string): Clip[] {
+  const words = english.toLowerCase().match(/[a-z]+(?:'[a-z]+)?|[0-9]+/g) || [];
+  const signs = dictionaries[language] || {};
+  const clips: Clip[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const pair = words[i] + " " + words[i + 1];
+    const word = signs[pair] ? (i++, pair) : words[i];
+    clips.push({ word, url: signs[word] });
+  }
+  return clips;
+}
+function SignVideo({ clip, done }: { clip: Clip; done?: () => void }) {
+  const [failed, setFailed] = useState(false);
+  return <div className="sign-video">
+    {!failed && clip.url && <video src={clip.url} aria-label={"Sign for " + clip.word} muted autoPlay playsInline controls
+      onEnded={done} onError={() => setFailed(true)} />}
+    <strong>{clip.word}</strong>
+    {failed && <span>Video unavailable. {done && <button onClick={done}>Continue</button>}</span>}
+  </div>;
+}
+export function SignStudio({ preferred }: { preferred: string }) {
+  const [lang, setLang] = useState(preferred);
+  const [word, setWord] = useState("hello");
+  const signs = dictionaries[lang];
+  return <div className="sign-panel">
+    <label>Dictionary<select value={lang} onChange={e => { setLang(e.target.value); setWord("hello"); }}>
+      {Object.entries(signLanguages).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+    </select></label>
+    <label>Word or phrase<select value={word} onChange={e => setWord(e.target.value)}>
+      {Object.keys(signs).sort().map(term => <option key={term}>{term}</option>)}
+    </select></label>
+    <SignVideo key={lang + word} clip={{ word, url: signs[word] }} />
+  </div>;
+}
+type SignedLine = { name: string; clips: Clip[] };
+export function SignPlayback({ messages, language }: { messages: Message[]; language: string }) {
+  const [queue, setQueue] = useState<SignedLine[]>([]);
+  const [index, setIndex] = useState(0);
+  const seen = useRef(new Set<number>());
+  const chain = useRef(Promise.resolve());
+  const joined = useRef(Date.now());
+  const active = useRef(true);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    for (const line of messages) {
+      if (line.kind !== "caption" || line.time < joined.current - 1000 || seen.current.has(line.id)) continue;
+      seen.current.add(line.id);
+      if (seen.current.size > 500) seen.current.delete(seen.current.values().next().value!);
+      const english = speechText(line.text, line.lang, "en").catch(() => "");
+      chain.current = chain.current.then(async () => {
+        const clips = clipsFor(await english, language);
+        if (!active.current) return;
+        if (!clips.length) { setNote("Sign lookup unavailable for this phrase."); return; }
+        setQueue(prev => [...prev, { name: line.name, clips }]);
+      });
+    }
+  }, [messages, language]);
+  const current = queue[0];
+  const advance = () => {
+    if (!current) return;
+    if (index + 1 < current.clips.length) setIndex(index + 1);
+    else { setIndex(0); setQueue(prev => prev.slice(1)); }
+  };
+  // Keep uncovered words visible briefly between dictionary clips.
+  const clip = current?.clips[index];
+  useEffect(() => {
+    if (!clip || clip.url) return;
+    const timer = setTimeout(advance, 700);
+    return () => clearTimeout(timer);
+  }, [clip]);
+  return <section className="sign-panel" aria-label="Live sign language">
+    <strong>{signLanguages[language]} · Live dictionary signs</strong>
+    {current && clip ? <><small>{current.name} · {current.clips.map(c => c.word).join(" ")}</small>
+      {clip.url ? <SignVideo key={clip.url + ":" + index} clip={clip} done={advance} />
+        : <span>{clip.word} · No dictionary clip</span>}
+      <button onClick={() => { setIndex(0); setQueue(prev => prev.slice(1)); }}>Skip phrase</button></>
+      : <small>{note || "Signed words appear here when someone speaks or signs."}</small>}
+  </section>;
+}
+
+type Training = { word: string; start: number; done: (success: boolean) => void };
+type Reader = (video: HTMLVideoElement, language: string, sign: (word: string) => void,
+  ready: (words: string[]) => void, signal: AbortSignal, training: { current: Training | null }) => Promise<void>;
+export function SignInput({ track, language, send }: {
+  track: MediaStreamTrack | null; language: string; send: (word: string) => void;
+}) {
+  const [enabled, setEnabled] = useState(false);
+  const [status, setStatus] = useState("");
+  const training = useRef<Training | null>(null);
+  const [ready, setReady] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [word, setWord] = useState("hello");
+  const callback = useRef(send);
+  callback.current = send;
+  useEffect(() => {
+    setReady(false); setRecording(false); training.current = null;
+    if (!track || !enabled) return;
+    const cancel = new AbortController();
+    const video = document.createElement("video");
+    video.muted = true; video.playsInline = true;
+    video.srcObject = new MediaStream([track]);
+    setStatus("Loading camera sign recognition…");
+    async function start() {
+      await video.play();
+      const moduleUrl = new URL("./sign-camera.js", document.baseURI).href;
+      const { readSigns }: { readSigns: Reader } = await import(/* @vite-ignore */ moduleUrl);
+      await readSigns(video, language, word => {
+        if (!cancel.signal.aborted) { callback.current(word); setStatus("Signed · " + word); }
+      }, () => { setReady(true); setStatus("Ready · Sign one word, then lower your hands."); }, cancel.signal, training);
+    }
+    void start().catch(() => { if (!cancel.signal.aborted) {
+      setStatus("Camera recognition could not start. Check the connection and try again."); setEnabled(false);
+    } });
+    return () => { cancel.abort(); video.pause(); video.srcObject = null; };
+  }, [enabled, track, language]);
+  return <section className="sign-panel" aria-label="Camera sign input">
+    <strong>Sign with your camera · {language}</strong>
+    <small>Supported signs: {cameraWords}. Face the camera with your hands and upper body in view.</small>
+    <button disabled={!track} aria-pressed={enabled && !!track} onClick={() => {
+      setEnabled(!enabled); setStatus("");
+    }}>{!track ? "Start camera to sign" : enabled ? "Stop sign recognition" : "Recognize my signs"}</button>
+    {track && status && <small role="status">{status}</small>}
+    {ready && enabled && track && <details><summary>Teach a sign for this call</summary>
+      <label>Dictionary word<select disabled={recording} value={word} onChange={e => setWord(e.target.value)}>
+        {Object.keys(dictionaries[language]).sort().map(term => <option key={term}>{term}</option>)}
+      </select></label>
+      <button disabled={recording} onClick={() => {
+        setRecording(true); setStatus("Get ready. Sign once over the next three seconds.");
+        training.current = { word, start: performance.now() + 600, done: ok => {
+          setRecording(false); setStatus(ok ? "Example learned · " + word : "No clear hand movement. Try the example again.");
+        } };
+      }}>Record example</button>
+    </details>}
+  </section>;
+}

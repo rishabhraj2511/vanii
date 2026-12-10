@@ -1,4 +1,5 @@
 "use client";
+import { signLanguages } from "./studio";
 import { useEffect, useRef, useState } from "react";
 import {
   X,
@@ -105,7 +106,7 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
     };
   }, []);
   const field = (
-    key: "speaker" | "listener" | "captionLanguage" | "sign" | "mode" | "speed",
+    key: "speaker" | "listener" | "captionLanguage" | "sign" | "signInput" | "mode" | "speed",
     label: string,
     items: Record<string, string>,
   ) => (
@@ -134,11 +135,8 @@ export function Choices({ p, set }: { p: Prefs; set: (p: Prefs) => void }) {
         {field("speaker", "Speaking language", languages)}
         {field("listener", "Listening language", listeningLanguages)}
         {field("captionLanguage", "Caption language", languages)}
-        {field("sign", "Sign language", {
-          ISL: "Indian Sign Language",
-          ASL: "American Sign Language",
-          BSL: "British Sign Language",
-        })}
+        {field("signInput", "I sign in", signLanguages)}
+        {field("sign", "Sign language to watch", signLanguages)}
         {field("mode", "Communication mode", {
           Speech: "Speech",
           Text: "Text",

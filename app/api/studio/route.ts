@@ -251,7 +251,7 @@ export async function POST(req: Request) {
       : {
           text: clip(b.text, 2000),
           lang: clip(b.lang, 8),
-          ...(act.startsWith("caption") ? { utterance: clip(b.utterance, 80) } : {}),
+          ...(act.startsWith("caption") ? { utterance: clip(b.utterance, 80), revision: Math.min(1e7, Math.max(0, Number(b.revision) || 0)), ...(b.source === "sign" ? { source: "sign" } : {}) } : {}),
           exportable: act !== "caption_partial" && b.exportable === true && !target,
         };
   if (!payload || (act !== "signal" && !payload.text))

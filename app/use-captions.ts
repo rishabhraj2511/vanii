@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Message, speechText } from "./studio";
 
-export function useCaptions(messages: Message[], target: string, live: Message | null) {
+export function useCaptions(messages: Message[], target: string, live: Message[]) {
   const cache = useRef(new Map<string, string>());
   const pending = useRef(new Set<string>());
   const mounted = useRef(true);
@@ -11,7 +11,7 @@ export function useCaptions(messages: Message[], target: string, live: Message |
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
-    const captions = live ? [live, ...messages.slice().reverse()] : messages;
+    const captions = [...live, ...messages.slice().reverse()];
     for (const m of captions) {
       if (!m.kind.startsWith("caption") || m.lang === target) continue;
       const key = target + ":" + m.id;

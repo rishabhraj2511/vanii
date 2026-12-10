@@ -7,6 +7,7 @@ export const basePrefs = {
   listener: "hi",
   captionLanguage: "hi",
   sign: "ISL",
+  signInput: "ISL",
   mode: "Speech",
   captions: true,
   large: false,
@@ -36,6 +37,8 @@ export type Message = {
   time: number;
   exportable: boolean;
   utterance?: string;
+  revision?: number;
+  source?: "sign";
 };
 export const languages: Record<string, string> = {
   en: "English",
@@ -57,6 +60,7 @@ export const languages: Record<string, string> = {
   pt: "Portuguese",
   zh: "Mandarin Chinese",
 };
+export const signLanguages: Record<string, string> = { ISL: "Indian Sign Language", ASL: "American Sign Language", BSL: "British Sign Language" };
 export const listeningLanguages: Record<string, string> = { ...languages, original: "Original voices" };
 export function restorePreferences(stored: Partial<Prefs>, name: string): Prefs {
   const restored = { ...basePrefs };
@@ -66,6 +70,8 @@ export function restorePreferences(stored: Partial<Prefs>, name: string): Prefs 
   }
   if (!Object.hasOwn(listeningLanguages, restored.listener)) restored.listener = basePrefs.listener;
   restored.captionLanguage = stored.captionLanguage || (languages[restored.listener] ? restored.listener : basePrefs.captionLanguage);
+  restored.sign = Object.hasOwn(signLanguages, restored.sign) ? restored.sign : "ISL";
+  restored.signInput = stored.signInput && Object.hasOwn(signLanguages, stored.signInput) ? stored.signInput : restored.sign;
   restored.name = restored.name || name;
   return restored;
 }
@@ -194,11 +200,6 @@ export function speechText(text: string, from: string, to: string) {
 }
 export function closeLanguageModels() { languageWorker.close(); }
 export { speak, unlockAudio, cancelSpeech } from "./voice";
-export function signFor(text: string) {
-  return phrases.find(
-    (p) => p[2] && p.slice(0, 2).some((s) => normalize(s) === normalize(text)),
-  )?.[2];
-}
 export function parseCode(value: string) {
   let s = value.trim();
   try {

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Captions,
   Maximize2,
@@ -20,6 +20,7 @@ import {
   Video,
   VideoOff,
 } from "lucide-react";
+import { SignInput, SignPlayback } from "./signs";
 import { Brand, Choices, Modal } from "./ui";
 import {
   api,
@@ -31,13 +32,12 @@ import {
   Session,
   speechText,
   closeLanguageModels,
-  signFor,
   speak,
   unlockAudio,
   cancelSpeech,
   translate,
 } from "./studio";
-import { captureSpeech } from "./speech-capture";
+import { captureSpeech, type SpeechLine } from "./speech-capture";
 import { MeetingAudio } from "./meeting-audio";
 import { closeVoice, meetingAudio } from "./voice";
 import { speakerBlocked } from "./speaker";
@@ -97,6 +97,22 @@ function Tile({
     </div>
   );
 }
+function LiveCaption({ line, text, prefs, expire }: { line: Message; text: string | undefined; prefs: Prefs; expire: (id: number) => void }) {
+  const previous = useRef<{ language: string; utterance?: string; text: string } | null>(null);
+  useEffect(() => {
+    if (text) previous.current = { language: prefs.captionLanguage, utterance: line.utterance, text };
+    if (text === undefined) return;
+    const timer = setTimeout(() => expire(line.id), line.kind === "caption_partial" ? 6500 : 10000);
+    return () => clearTimeout(timer);
+  }, [line, text, prefs.captionLanguage, expire]);
+  const last = previous.current;
+  const display = text ?? (last?.language === prefs.captionLanguage && last.utterance === line.utterance ? last.text : undefined);
+  return prefs.captions ? <div className={"caption " + (prefs.large ? "big " : "") + (prefs.contrast ? "contrast" : "")} aria-live="polite">
+    <small>{line.name} · {languages[prefs.captionLanguage]}</small>
+    <strong lang={prefs.captionLanguage}>{display === "" ? "Caption translation unavailable" : display ?? "Translating…"}</strong>
+  </div> : null;
+}
+
 export function Room({
   session: s,
   prefs: p,
@@ -122,7 +138,7 @@ export function Room({
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [panel, setPanel] = useState(
-    p.mode === "Sign" ? "People" : p.mode === "Mixed" ? "Captions" : "Chat",
+    p.mode === "Sign" || p.mode === "Mixed" ? "Captions" : "Chat",
   );
   const [modal, setModal] = useState("");
   const [notice, setNotice] = useState("");
@@ -132,9 +148,10 @@ export function Room({
   const [blockedAudio, setBlockedAudio] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [lastVoice, setLastVoice] = useState<{ text: string; language: string } | null>(null);
-  const [caption, setCaption] = useState<Message | null>(null);
-  const captionText = useCaptions(messages, p.captionLanguage, caption);
-  const liveCaptionText = caption ? captionText(caption) : undefined;
+  const [live, setLive] = useState<Message[]>([]);
+  const captionText = useCaptions(messages, p.captionLanguage, live);
+  const voiceQueue = useRef(Promise.resolve());
+  const expire = useCallback((id: number) => setLive(prev => prev.filter(line => line.id !== id)), []);
   const [waiting, setWaiting] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [focusView, setFocusView] = useState(false);
@@ -186,6 +203,8 @@ export function Room({
     document.addEventListener("visibilitychange", resumeAudio);
     window.addEventListener("pointerdown", resumeAudio);
     context?.addEventListener("statechange", checkAudio);
+    const names = new Map<string, string>();
+    let temporaryId = 0;
     const rtc = new MeetingMedia(
       s.id,
       (to, data) => post("signal", { target: to, data }),
@@ -195,20 +214,66 @@ export function Room({
           setStreams(prev => prev[id] === stream ? prev : { ...prev, [id]: stream });
         }
       },
+      (id, line) => {
+        const name = names.get(id);
+        if (alive && name) deliverCaption({ id: --temporaryId, sender: id, name, kind: line.partial ? "caption_partial" : "caption",
+          text: line.text, lang: line.language, utterance: line.utterance, revision: line.revision, source: line.source,
+          translated: "", time: Date.now(), exportable: false });
+      },
       (msg) => {
         if (alive) setNotice(msg);
       },
     );
     media.current = rtc;
     const finalized = new Set<string>();
-    let voices = Promise.resolve();
+    const revisions = new Map<string, number>();
     let chatDeliveries = Promise.resolve();
+    function deliverCaption(item: Message) {
+      if (item.sender === s.id) return;
+      const key = item.sender + ":" + (item.utterance || item.id);
+      if (finalized.has(key)) return;
+      if (item.kind === "caption_partial") {
+        const previous = revisions.get(key);
+        const revision = Number(item.revision) || item.text.length;
+        if (previous !== undefined && previous >= revision) return;
+        revisions.set(key, revision);
+        if (revisions.size > 500) revisions.delete(revisions.keys().next().value!);
+      } else {
+        revisions.delete(key);
+        finalized.add(key);
+        if (finalized.size > 500) finalized.delete(finalized.values().next().value!);
+        setMessages(prev => [...prev.slice(-299), item]);
+      }
+      setLive(prev => [...prev.filter(line => line.sender !== item.sender), item]);
+      if (item.kind === "caption_partial") return;
+      const q = pref.current;
+      if (q.listener === "original" && item.source !== "sign") return;
+      const target = q.listener === "original" ? q.speaker : q.listener;
+      const epoch = voiceEpoch.current;
+      setSpoken("Preparing " + languages[target] + " audio for " + item.name + "…");
+      const voiceText = speechText(item.text, item.lang, target).then(
+        value => ({ ok: true as const, value }), () => ({ ok: false as const }));
+      const stillListening = () => alive && epoch === voiceEpoch.current && pref.current.listener === q.listener;
+      voiceQueue.current = voiceQueue.current.then(async () => {
+        if (!stillListening()) return;
+        const result = await voiceText;
+        if (!stillListening()) return;
+        if (!result.ok) throw Error("Voice translation could not load for " + languages[target] + ". Check your connection or choose Original voices.");
+        setLastVoice({ text: result.value, language: target });
+        await speak(result.value, target, pref.current.speed, () => {
+          if (stillListening()) setSpoken(item.name + " · Playing in " + languages[target]);
+        });
+        if (stillListening()) setSpoken("");
+      }).catch(error => { if (stillListening()) { setSpoken(""); setNotice(error.message); } });
+    }
     async function poll() {
       try {
         const data = await post("poll", { cursor, screenSince });
         if (!alive) return;
         setWaiting(false);
         setMembers(data.members);
+        names.clear();
+        for (const m of data.members) names.set(m.id, m.name);
         setHost(data.host);
         const active = new Set<string>(
           data.screens?.map((f: { sender: string }) => f.sender),
@@ -283,7 +348,7 @@ export function Room({
           }
           const q = pref.current;
           const item: Message = { id: e.id, kind: e.kind, name: e.name, sender: e.sender,
-            text: body.text, lang: body.lang, translated: "", time: e.created, exportable: body.exportable === true, utterance: body.utterance };
+            text: body.text, lang: body.lang, translated: "", time: e.created, exportable: body.exportable === true, utterance: body.utterance, revision: body.revision, source: body.source };
           if (item.exportable) shared.current.push(item);
           if (e.kind === "chat") {
             const result = q.listener === "original" ? "" : translate(item.text, item.lang, q.listener).catch(() => "");
@@ -293,38 +358,7 @@ export function Room({
             });
             continue;
           }
-          if (e.kind === "caption_partial") {
-            if (e.sender !== s.id && !finalized.has(e.sender + ":" + item.utterance)) setCaption(item);
-            continue;
-          }
-          if (e.kind !== "caption") continue;
-          if (item.utterance) {
-            const key = e.sender + ":" + item.utterance;
-            if (finalized.has(key)) continue;
-            finalized.add(key);
-            if (finalized.size > 500) finalized.delete(finalized.values().next().value!);
-          }
-          if (e.sender === s.id) continue;
-          setMessages(prev => [...prev.slice(-299), item]);
-          setCaption(item);
-          if (q.listener === "original") continue;
-          const target = q.listener;
-          const epoch = voiceEpoch.current;
-          setSpoken("Preparing " + languages[target] + " audio for " + e.name + "…");
-          const voiceText = speechText(item.text, item.lang, target).then(
-            value => ({ ok: true as const, value }), () => ({ ok: false as const }));
-          const stillListening = () => alive && epoch === voiceEpoch.current && pref.current.listener === target;
-          voices = voices.then(async () => {
-            if (!stillListening()) return;
-            const result = await voiceText;
-            if (!stillListening()) return;
-            if (!result.ok) throw Error("Voice translation could not load for " + languages[target] + ". Check your connection or choose Original voices.");
-            setLastVoice({ text: result.value, language: target });
-            await speak(result.value, target, pref.current.speed, () => {
-              if (stillListening()) setSpoken(e.name + " · Playing in " + languages[target]);
-            });
-            if (stillListening()) setSpoken("");
-          }).catch(error => { if (stillListening()) { setSpoken(""); setNotice(error.message); } });
+          if (item.kind === "caption_partial" || item.kind === "caption") deliverCaption(item);
 
         }
       } catch (e) {
@@ -335,7 +369,7 @@ export function Room({
         }
         setWaiting(true);
       }
-      if (alive) timeout = setTimeout(poll, 650);
+      if (alive) timeout = setTimeout(poll, names.size > 1 ? 400 : 850);
     }
     void poll();
     function pagehide() {
@@ -366,21 +400,18 @@ export function Room({
     if (feed.current && followFeed.current)
       feed.current.scrollTop = feed.current.scrollHeight;
   }, [messages.length, panel]);
-  useEffect(() => {
-    if (!caption || liveCaptionText === undefined) return;
-    const timer = setTimeout(() => setCaption(null), caption.kind === "caption_partial" ? 4500 : 8000);
-    return () => clearTimeout(timer);
-  }, [caption, liveCaptionText]);
+  function publishLine(line: SpeechLine) {
+    media.current?.broadcastCaption(line);
+    void action(line.partial ? "caption_partial" : "caption", {
+      text: line.text, lang: line.language, utterance: line.utterance, revision: line.revision, source: line.source,
+    });
+  }
   useEffect(() => {
     const track = media.current?.audio;
     const audio = roomAudio.current;
     if (!flags.audio || !track || !audio) { setMicStatus(""); return; }
     setMicStatus("Starting automatic captions…");
-    const stop = captureSpeech(track, p.speaker, line => {
-      void action(line.partial ? "caption_partial" : "caption", {
-        text: line.text, lang: line.language, utterance: line.utterance,
-      });
-    }, setMicStatus, frame => {
+    const stop = captureSpeech(track, p.speaker, publishLine, setMicStatus, frame => {
       audio.capture(frame);
       let power = 0;
       for (const value of frame) power += value * value;
@@ -390,6 +421,7 @@ export function Room({
   }, [flags.audio, p.speaker, s.id]);
   useEffect(() => {
     voiceEpoch.current++;
+    voiceQueue.current = Promise.resolve();
     cancelSpeech();
     setSpoken("");
     setLastVoice(null);
@@ -444,7 +476,7 @@ export function Room({
   }
   const visible = messages.filter((m) =>
     panel === "Captions" ? m.kind === "caption" : m.kind === "chat",
-  );
+  ).concat(panel === "Captions" ? live.filter(line => line.kind === "caption_partial") : []);
   async function leave(kind: string) {
     setBusy(true);
     if (await action(kind)) finish();
@@ -552,27 +584,17 @@ export function Room({
             <div className="reaction" role="status">
               {reaction}
             </div>
-            {p.captions && caption && (
-              <div
-                className={
-                  "caption " +
-                  (p.large ? "big " : "") +
-                  (p.contrast ? "contrast" : "")
-                }
-                aria-live="polite"
-              >
-                <small>
-                  {caption.name} · {languages[p.captionLanguage]}
-                </small>
-                <strong lang={p.captionLanguage}>{liveCaptionText ?? "Translating…"}</strong>
-                {liveCaptionText === "" && <span>Caption translation unavailable</span>}
-              </div>
-            )}
+            {live.map(line => <LiveCaption key={line.sender} line={line} text={captionText(line)} prefs={p} expire={expire} />)}
             {p.listener !== "original" && spoken && (
               <p className="voice-status" role="status">
                 {spoken}
               </p>
             )}
+            {(p.mode === "Sign" || p.mode === "Mixed") && <>
+              <SignPlayback key={p.sign} messages={messages} language={p.sign} />
+              <SignInput track={flags.camera ? media.current?.camera || null : null} language={p.signInput}
+                send={text => publishLine({ text, language: "en", source: "sign", utterance: crypto.randomUUID(), partial: false })} />
+            </>}
             <div className="controls">
               {(
                 [
@@ -738,26 +760,15 @@ export function Room({
                           minute: "2-digit",
                         })}
                       </small>
-                      {m.kind === "caption" ? <strong lang={p.captionLanguage}>
+                      {m.kind.startsWith("caption") ? <strong lang={p.captionLanguage}>
                         {captionText(m) === "" ? "Caption translation unavailable" : captionText(m) ?? "Translating…"}
                       </strong> : <strong>{m.translated || m.text}</strong>}
-                      {m.kind === "caption" ? null : m.translated ? (
+                      {m.kind.startsWith("caption") ? null : m.translated ? (
                         <span>{m.text}</span>
                       ) : (
                         m.lang !== p.listener && (
                           <small>Original · {languages[m.lang]}</small>
                         )
-                      )}
-                      {p.sign === "ISL" && signFor(m.text) && (
-                        <a
-                          href={
-                            "https://usesignify.org/signs/" + signFor(m.text)
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          View ISL sign
-                        </a>
                       )}
                     </div>
                   ))}

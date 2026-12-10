@@ -1,7 +1,7 @@
 import { LanguageWorker } from "./local-translator";
 import { meetingAudio } from "./voice";
 
-export type SpeechLine = { text: string; language: string; utterance: string; partial: boolean };
+export type SpeechLine = { text: string; language: string; utterance: string; partial: boolean; revision?: number; source?: "sign" };
 type Segment = { type: "partial" | "final"; samples: Float32Array; sequence: number };
 
 export function captureSpeech(
@@ -32,6 +32,7 @@ export function captureSpeech(
     try {
       while (queue.length && !stopped && !failed) {
         const segment = queue.shift()!;
+        const revision = segment.samples.length;
         const partial = segment.type === "partial";
         const quickHindi = partial && hint === "hi";
         let line = quickHindi ? await hindi.result({ samples: segment.samples }) : await asr.result({
@@ -41,7 +42,7 @@ export function captureSpeech(
           line = await hindi.result({ samples: segment.samples }, [segment.samples.buffer]);
         }
         if (stopped || failed || !line.lang || !line.text) continue;
-        transcript({ text: line.text, language: line.lang, utterance: captureId + ":" + segment.sequence, partial });
+        transcript({ text: line.text, language: line.lang, utterance: captureId + ":" + segment.sequence, partial, revision });
       }
     } catch { unavailable(); }
     finally { busy = false; }
@@ -60,7 +61,10 @@ export function captureSpeech(
         return;
       }
       if (data.type === "start") return;
-      if (data.type === "partial" && (busy || !ready || queue.length)) return;
+      // Keep only the newest interim for a phrase. Final lines always take precedence.
+      const earlier = queue.findIndex(segment => segment.type === "partial" && segment.sequence === data.sequence);
+      if (earlier >= 0) queue.splice(earlier, 1);
+      if (data.type === "partial" && (!ready || queue.some(segment => segment.type === "final"))) return;
       if (queue.length >= 8) {
         queue.shift();
         status("Transcription is catching up. Some earlier speech may be missed.");

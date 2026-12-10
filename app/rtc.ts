@@ -1,6 +1,9 @@
+import type { SpeechLine } from "./speech-capture";
+
 type Peer = {
   pc: RTCPeerConnection;
   stream: MediaStream;
+  captions?: RTCDataChannel;
   pending: RTCIceCandidateInit[];
   lastOffer: number;
   energy: number;
@@ -17,6 +20,7 @@ export class MeetingMedia {
     private id: string,
     private send: (target: string, data: unknown) => Promise<unknown>,
     private display: (id: string, stream: MediaStream | null, connected: boolean) => void,
+    private caption: (id: string, line: SpeechLine) => void,
     private report: (message: string) => void,
   ) {}
 
@@ -34,6 +38,23 @@ export class MeetingMedia {
     const stream = new MediaStream();
     const entry: Peer = { pc, stream, pending: [], lastOffer: 0, energy: 0, receivedAt: 0 };
     this.peers.set(id, entry);
+    const attachCaptions = (channel: RTCDataChannel) => {
+      if (channel.label !== "captions") return;
+      entry.captions = channel;
+      channel.onmessage = event => {
+        if (this.closed || this.peers.get(id) !== entry || typeof event.data !== "string" || event.data.length > 12000) return;
+        try {
+          const line = JSON.parse(event.data);
+          if (typeof line.text === "string" && line.text.trim() && line.text.length <= 2000 &&
+              typeof line.language === "string" && /^[a-z]{2,3}$/.test(line.language) &&
+              typeof line.utterance === "string" && line.utterance.length <= 80 &&
+              typeof line.partial === "boolean" && (line.revision === undefined ||
+                (Number.isSafeInteger(line.revision) && line.revision >= 0 && line.revision <= 1e7)) &&
+              (line.source === undefined || line.source === "sign")) this.caption(id, line);
+        } catch { /* Ignore malformed captions. */ }
+      };
+    };
+    pc.ondatachannel = event => attachCaptions(event.channel);
     pc.onicecandidate = (event) => {
       if (event.candidate && !this.closed) {
         this.send(id, { candidate: event.candidate.toJSON() }).catch(() =>
@@ -51,8 +72,19 @@ export class MeetingMedia {
       display();
     };
     pc.onconnectionstatechange = pc.oniceconnectionstatechange = display;
-    if (offer) await this.offer(id, entry);
+    if (offer) {
+      attachCaptions(pc.createDataChannel("captions"));
+      await this.offer(id, entry);
+    }
     return entry;
+  }
+
+  broadcastCaption(line: SpeechLine) {
+    const body = JSON.stringify(line);
+    for (const { captions } of this.peers.values()) {
+      if (captions?.readyState !== "open" || captions.bufferedAmount > 64000) continue;
+      try { captions.send(body); } catch { /* Room polling also delivers this line. */ }
+    }
   }
 
   async checkAudio(id: string) {
