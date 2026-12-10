@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowUpRight,
   AudioLines,
   CalendarPlus,
   CircleUserRound,
@@ -269,26 +270,27 @@ function Workspace({
       <main className="wrap studio-workspace">
         {tab === "Meetings" ? (
           <>
-            <section className="hub-hero">
+            <section className="hub-hero" aria-labelledby="studio-title">
+              <img className="studio-art" src="./studio-wave.webp" alt="" width="1120" height="747" />
               <div className="hub-hero-copy">
                 <p className="hub-date">
                   <CalendarClock size={16} />
                   {today || "Meeting studio"}
                 </p>
-                <h1>Your meeting studio</h1>
-                <p>Open a room for now, join an invitation or find a time to meet later.</p>
+                <h1 id="studio-title">Your meeting <em>studio.</em></h1>
+                <p>Start a conversation now, or make time for one later.</p>
               </div>
-            </section>
-            <section className="meeting-actions" aria-label="Meeting actions">
-              <button onClick={() => open("Start a meeting")}>
-                <Video size={23} /><span><strong>Start a meeting</strong><small>Create a room and invite people.</small></span>
-              </button>
-              <button onClick={() => open("Join meeting")}>
-                <Keyboard size={23} /><span><strong>Join with a code</strong><small>Paste a meeting code or invite link.</small></span>
-              </button>
-              <button onClick={() => setCreating(true)}>
-                <CalendarPlus size={23} /><span><strong>Schedule a meeting</strong><small>Choose a date and send an invitation.</small></span>
-              </button>
+              <div className="meeting-actions" role="group" aria-label="Meeting actions">
+                <button onClick={() => open("Start a meeting")}>
+                  <Video size={23} /><span><strong>Start a meeting</strong><small>Create a room and invite people.</small></span>
+                </button>
+                <button onClick={() => open("Join meeting")}>
+                  <Keyboard size={23} /><span><strong>Join with a code</strong><small>Paste a meeting code or invite link.</small></span>
+                </button>
+                <button onClick={() => setCreating(true)}>
+                  <CalendarPlus size={23} /><span><strong>Schedule a meeting</strong><small>Choose a date and send an invitation.</small></span>
+                </button>
+              </div>
             </section>
             <div className="dashboard-columns">
               <SchedulePanel
@@ -357,7 +359,7 @@ function Workspace({
                       <small>{desc}</small>
                     </span>
                     <span className="tool-action">
-                      {linkLabel}
+                      {linkLabel} <ArrowUpRight size={15} aria-hidden="true" />
                     </span>
                   </button>
                 ))}
@@ -365,23 +367,19 @@ function Workspace({
             </section>
           </>
         ) : (
-          <section className="workspace">
-            <History size={25} aria-hidden="true" />
-            <h1>Meeting history</h1>
-            <p className="workspace-desc">
-              Find the dates and durations of calls you finished on this device.
-            </p>
-            <div className="actions">
-              <button
-                className="primary"
-                onClick={() => open("Start a meeting")}
-              >
-                <Plus size={18} />
-                New meeting
-              </button>
-              <button onClick={() => open("Join meeting")}>
-                Join with a code
-              </button>
+          <section className="history-cover" aria-labelledby="history-title">
+            <img className="studio-art" src="./studio-wave.webp" alt="" width="1120" height="747" />
+            <div>
+              <h1 id="history-title">Meeting <em>history.</em></h1>
+              <p>Revisit the calls you finished on this device.</p>
+              <div className="actions">
+                <button className="primary" onClick={() => open("Start a meeting")}>
+                  <Plus size={17} /> New meeting
+                </button>
+                <button onClick={() => open("Join meeting")}>
+                  <Keyboard size={17} /> Join with a code
+                </button>
+              </div>
             </div>
           </section>
         )}
@@ -415,15 +413,24 @@ function Workspace({
             )}
           </div>
           {visits.length ? (
-            visits.slice(0, tab === "History" ? 25 : 3).map((v, i) => (
-              <div className="visit" key={i}>
-                <Clock3 />
-                <strong>{v.title}</strong>
-                <span>
-                  {new Date(v.time).toLocaleDateString()} · {v.duration} min
-                </span>
-              </div>
-            ))
+            <ul className="visit-list">
+              {visits.slice(0, tab === "History" ? 25 : 3).map((visit, i) => {
+                const ended = new Date(visit.time);
+                return (
+                  <li key={visit.room + "-" + visit.time + "-" + i}>
+                    <div className="date-tile" aria-hidden="true">
+                      <small>{ended.toLocaleDateString(undefined, { month: "short" })}</small>
+                      <b>{ended.getDate()}</b>
+                    </div>
+                    <div className="visit-details">
+                      <strong>{visit.title}</strong>
+                      <small>{ended.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</small>
+                    </div>
+                    <span className="visit-duration"><Clock3 size={15} /> {visit.duration} min</span>
+                  </li>
+                );
+              })}
+            </ul>
           ) : (
             <div className="empty">
               <span>

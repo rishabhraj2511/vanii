@@ -63,7 +63,7 @@ export function Welcome({ invited, children }: { invited: boolean; children: Rea
 
         <section className="welcome-width welcome-guide" id="meeting-tools" aria-labelledby="guide-heading">
           <div className="welcome-section-heading">
-            <h2 id="guide-heading">Choose how you join in</h2>
+            <h2 id="guide-heading">Choose how you <em>join in.</em></h2>
             <p>Find these controls under <strong>Languages</strong> in your meeting.</p>
           </div>
           <div className="welcome-guide-grid">

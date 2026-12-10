@@ -73,9 +73,10 @@
 .welcome h2 { font-size: clamp(1.75rem, 3vw, 2.8rem); line-height: 1.1; letter-spacing: -.055em; font-weight: 625; }
 .welcome-section-heading p, .welcome-guide-grid p, .welcome-sound p, .welcome-questions p { color: var(--muted); }
 .welcome-section-heading p { font-size: .95rem; }
-.welcome-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 1.55rem; border: 1px solid var(--line); border-radius: 1.1rem; overflow: hidden; background: #fffdfa; }
-.welcome-guide-grid article { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(1.25rem, 2.25vw, 2.25rem); }
-.welcome-guide-grid article + article { border-left: 1px solid var(--line); }
+.welcome-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 1.55rem; gap: clamp(.7rem, 1.4vw, 1.25rem); }
+.welcome-guide-grid article { display: flex; flex-direction: column; align-items: flex-start; padding: clamp(1.25rem, 2.25vw, 2.25rem); border: 1px solid #e2d4eb; border-radius: 1.15rem; background: #f2ebf8; }
+.welcome-guide-grid article:nth-child(2) { border-color: #efd9c8; background: #fbede2; }
+.welcome-guide-grid article:nth-child(3) { border-color: #cfe0d5; background: #e9f2eb; }
 .welcome-guide-icon { width: 2.8rem; aspect-ratio: 1; display: grid; place-items: center; border-radius: .8rem; background: #eee4fb; color: #613a88; }
 .welcome-guide-grid article:nth-child(2) .welcome-guide-icon { background: #fbe5d6; color: #8a472c; }
 .welcome-guide-grid article:nth-child(3) .welcome-guide-icon { background: #e0ede4; color: #355e48; }
@@ -126,7 +127,6 @@
   .welcome-header nav { gap: .85rem; font-size: .875rem; }
   .welcome-header .welcome-signin-link { padding-inline: .95rem; }
   .welcome-guide-grid, .welcome-help { grid-template-columns: 1fr; }
-  .welcome-guide-grid article + article { border-left: 0; border-top: 1px solid var(--line); }
   .welcome-guide-grid article { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .9rem; }
   .welcome-guide-icon { grid-row: span 3; }
   .welcome-guide-grid h3 { margin: .1rem 0 .35rem; }
@@ -144,8 +144,24 @@
   .welcome-header .brand img { width: 1.6rem; height: 1.6rem; }
 }
 .welcome-typed { white-space: nowrap; }
+.welcome-hero { box-shadow: 0 18px 48px -31px #47243e75; }
+.welcome-hero::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 0;
+  height: 4px;
+  transform-origin: left;
+  background: linear-gradient(90deg, #be99db, #edac91 52%, #f3c885 70%, #9bc7b4);
+}
+.welcome-section-heading h2 em { color: #724e76; font-family: Georgia, serif; font-weight: 400; }
+@media (min-width: 651px) {
+  .welcome-photo { inset: .6rem .6rem .6rem auto; height: calc(100% - 1.2rem); border-radius: 0 1.2rem 1.2rem 0; }
+}
+
 
 @media (prefers-reduced-motion: no-preference) {
+  .welcome-hero::after { animation: welcome-line 1.4s cubic-bezier(.2,.65,.3,1) both; }
   .welcome-typed > span { animation: welcome-letter 1ms step-end backwards; }
   .welcome-photo { animation: welcome-photo-in 1.2s ease-out; }
   .welcome-category svg path {
@@ -160,6 +176,7 @@
     .welcome-guide-grid article:hover .welcome-guide-icon { transform: translateY(-3px) rotate(-5deg); }
   }
 }
+@keyframes welcome-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes welcome-letter {
   from { opacity: 0; }
   to { opacity: 1; }
