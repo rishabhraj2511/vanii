@@ -1,92 +1,113 @@
 import type { ReactNode } from "react";
-import { CalendarClock, Captions, Headphones, MicOff, MonitorUp, Video } from "lucide-react";
+import { AudioLines, Captions, Hand, Headphones, LockKeyhole, Plus } from "lucide-react";
 import { Brand, SpeakerTest } from "./ui";
 import "./welcome.css";
 
-const features = [
+const guide = [
+  {
+    icon: Headphones,
+    title: "Listen in your language",
+    description: "Pick the language you want to hear. Vanii plays the translation after each spoken phrase.",
+    setting: "Listening language",
+  },
   {
     icon: Captions,
-    title: "Follow live captions",
-    description: "Read along with speech captions. Choose your caption language independently of the audio.",
+    title: "Read along as people speak",
+    description: "Choose a separate caption language. You can listen in English while reading in Hindi.",
+    setting: "Caption language",
   },
   {
-    icon: MonitorUp,
-    title: "Share your screen",
-    description: "Walk everyone through a document or presentation while the room chat stays open.",
-  },
-  {
-    icon: CalendarClock,
-    title: "Plan your next call",
-    description: "Pick a time, send an invite link and download the event for your calendar.",
+    icon: Hand,
+    title: "Take part with signs",
+    description: "Watch dictionary signs or use your camera to share supported words in Indian, American or British Sign Language.",
+    setting: "Communication mode",
   },
 ];
 
 export function Welcome({ invited, children }: { invited: boolean; children: ReactNode }) {
+  const headline = invited ? "Join your" : "One meeting.";
+  const emphasis = invited ? "meeting." : "Your language.";
+
   return (
     <div className="welcome" id="welcome">
-      <a className="skip-link" href="#sign-in">Skip to sign-in</a>
-      <header className="welcome-header">
-        <div className="welcome-width welcome-bar">
-          <a href="#welcome" aria-label="Vanii home"><Brand /></a>
-          <nav aria-label="Website navigation">
-            <a href="#meeting-tools">Meeting tools</a>
-            <a href="#help">Help</a>
-            <a className="welcome-signin-link" href="#sign-in">Sign in</a>
-          </nav>
-        </div>
+      <a className="welcome-skip" href="#sign-in">Skip to sign-in</a>
+      <header className="welcome-width welcome-header">
+        <a href="#welcome" aria-label="Vanii home"><Brand /></a>
+        <nav aria-label="Website navigation">
+          <a href="#meeting-tools"><span className="welcome-nav-full">Meeting guide</span><span className="welcome-nav-short">Guide</span></a>
+          <a href="#help">Help</a>
+          <a className="welcome-signin-link" href="#sign-in">Sign in</a>
+        </nav>
       </header>
       <main>
-        <section className="welcome-hero">
-          <div className="welcome-width welcome-hero-grid">
-            <div>
-              <p className="welcome-category"><Video size={17} aria-hidden="true" /> Multilingual video meetings</p>
-              <h1>{invited ? <>Join your <em>meeting.</em></> : <>Meet in your <em>own language.</em></>}</h1>
-              <p className="welcome-lead">
-                {invited
-                  ? "Your invitation is ready. Sign in with Google, then choose your name and language before you join."
-                  : "Talk, type or sign in the same room. Sign in with Google to start a meeting, join with a code or schedule a call."}
-              </p>
-              <div id="sign-in" tabIndex={-1} className="welcome-auth">{children}</div>
-              <p className="welcome-device-note"><MicOff size={15} aria-hidden="true" /> Your mic and camera start off.</p>
-            </div>
-            <figure className="welcome-art">
-              <img src="./conversation.png" alt="" width="1152" height="864" fetchPriority="high" />
-            </figure>
+        <section className="welcome-width welcome-hero" aria-labelledby="welcome-title">
+          <img className="welcome-photo" src="./welcome-call.webp" width="1120" height="840"
+            alt="A participant talking with a colleague on a video call." fetchPriority="high" />
+          <div className="welcome-hero-copy">
+            <p className="welcome-category"><AudioLines size={20} aria-hidden="true" /> Multilingual video meetings</p>
+            <h1 id="welcome-title" aria-label={headline + " " + emphasis}>
+              {headline}<br />
+              <em className="welcome-typed" aria-hidden="true" key={emphasis}>
+                {Array.from(emphasis, (letter, index) => (
+                  <span key={index} style={{ animationDelay: (150 + index * 56) + "ms" }}>{letter}</span>
+                ))}
+              </em>
+            </h1>
+            <p className="welcome-lead">{invited
+              ? "Sign in with Google to open your invitation. You can choose your languages before joining the room."
+              : "Speak, listen or sign together. Each person chooses the language they hear and the captions they read."}</p>
+            <div id="sign-in" className="welcome-auth" tabIndex={-1}>{children}</div>
+            <p className="welcome-device-note"><LockKeyhole size={14} aria-hidden="true" /> Your mic and camera start off.</p>
           </div>
         </section>
-        <section id="meeting-tools" className="welcome-width welcome-features" aria-labelledby="tools-title">
-          <h2 id="tools-title">Inside a Vanii meeting</h2>
-          <div className="welcome-feature-grid">
-            {features.map(({ icon: Icon, title, description }) => (
-              <article key={title}>
-                <span className="welcome-feature-icon"><Icon size={23} aria-hidden="true" /></span>
+
+        <section className="welcome-width welcome-guide" id="meeting-tools" aria-labelledby="guide-heading">
+          <div className="welcome-section-heading">
+            <h2 id="guide-heading">Choose how you join in</h2>
+            <p>Find these controls under <strong>Languages</strong> in your meeting.</p>
+          </div>
+          <div className="welcome-guide-grid">
+            {guide.map(({ icon: Icon, title, description, setting }) => (
+              <article key={setting}>
+                <span className="welcome-guide-icon"><Icon size={23} aria-hidden="true" /></span>
                 <h3>{title}</h3>
                 <p>{description}</p>
+                <small>Room setting <span>·</span> <strong>{setting}</strong></small>
               </article>
             ))}
           </div>
         </section>
-        <section id="help" className="welcome-help" aria-labelledby="help-title">
-          <div className="welcome-width welcome-help-grid">
+
+        <section className="welcome-width welcome-help" id="help" aria-label="Help before joining">
+          <div className="welcome-sound">
+            <picture>
+              <source srcSet="./welcome-audio.webp" type="image/webp" />
+              <img src="./conversation.png" width="420" height="315" loading="lazy" alt="" />
+            </picture>
             <div>
-              <Headphones size={26} aria-hidden="true" />
-              <h2 id="help-title">Before your first call</h2>
+              <h2>Check your sound</h2>
+              <p>Play two tones through the speaker or headset you’ll use for the call.</p>
+              <SpeakerTest />
             </div>
-            <div className="welcome-questions">
-              <details>
-                <summary>How do I join with an invitation?</summary>
-                <p>Open your meeting link and sign in with Google. If you have a code instead, sign in, choose <strong>Join with a code</strong> and paste it. For a scheduled call, the host starts the room first.</p>
-              </details>
-              <details>
-                <summary>How do I set my languages?</summary>
-                <p>Open <strong>My preferences</strong> in the workspace. Choose the language you speak, the language you want to hear and the language you want to read. Captions start when a participant turns on their microphone.</p>
-              </details>
-              <details>
-                <summary>Can I check my devices first?</summary>
-                <p>Test your speaker here. After signing in, open <strong>Device check</strong> to test your microphone or camera.</p>
-                <SpeakerTest />
-              </details>
-            </div>
+          </div>
+          <div className="welcome-questions">
+            <h2>Before your first call</h2>
+            <details>
+              <summary>How do I join a meeting?<Plus size={18} aria-hidden="true" /></summary>
+              <p>Open your invitation and sign in with Google. If you have a room code, sign in and choose <strong>Join with a code</strong>. For scheduled calls, the host opens the room first.</p>
+            </details>
+            <details>
+              <summary>Can I plan a call for later?<Plus size={18} aria-hidden="true" /></summary>
+              <p>Choose <strong>Schedule a meeting</strong> after sign-in. Pick a date and time, then share the invitation link. You can also download the event for your calendar.</p>
+            </details>
+            <details>
+              <summary>When do captions and translations start?<Plus size={18} aria-hidden="true" /></summary>
+              <p>Captions begin when a participant turns on their mic and speaks. The first call may take longer while language models download. Choose <strong>Original voices</strong> whenever you want to hear the speaker directly.</p>
+            </details>
+            <details>
+              <summary>Can I test my microphone and camera?<Plus size={18} aria-hidden="true" /></summary>
+              <p>After sign-in, open <strong>Device check</strong> to try your microphone and camera before entering a room.</p>
+            </details>
           </div>
         </section>
       </main>
