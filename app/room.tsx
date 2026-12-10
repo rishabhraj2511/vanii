@@ -544,7 +544,7 @@ export function Room({
           </div>
         )}
         <div className={"roomcols" + (focusView ? " focused" : "")}>
-          <section>
+          <section className="meeting-stage" aria-label="Meeting stage">
             <div className="gridvid">
               {members
                 .slice()
@@ -752,7 +752,7 @@ export function Room({
                     </div>
                   )}
                   {visible.map((m) => (
-                    <div key={m.id}>
+                    <div key={m.id} className={m.kind === "chat" ? (m.sender === s.id ? "chat-line own" : "chat-line") : undefined}>
                       <small>
                         {m.name} ·{" "}
                         {new Date(m.time).toLocaleTimeString([], {
