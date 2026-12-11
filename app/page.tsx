@@ -373,11 +373,11 @@ function Workspace({
               <h1 id="history-title">Meeting <em>history.</em></h1>
               <p>Revisit the calls you finished on this device.</p>
               <div className="actions">
-                <button className="primary" onClick={() => open("Start a meeting")}>
-                  <Plus size={17} /> New meeting
+                <button className="history-join" onClick={() => open("Join meeting")}>
+                  <Keyboard size={18} aria-hidden="true" /> Join with a code
                 </button>
-                <button onClick={() => open("Join meeting")}>
-                  <Keyboard size={17} /> Join with a code
+                <button className="primary" onClick={() => open("Start a meeting")}>
+                  <Plus size={17} aria-hidden="true" /> New meeting
                 </button>
               </div>
             </div>

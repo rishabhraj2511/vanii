@@ -140,7 +140,10 @@ body:has(.studio-workspace), .room {
 .tool-action { display: inline-flex; align-items: center; gap: .35rem; }
 .tooltext small { color: #584e5b; }
 .history-cover .actions { margin-top: 1.35rem; }
-.history-cover .actions button { border-radius: 2rem; }
+.history-cover .actions button { min-height: 46px; border-radius: 2rem; }
+.history-cover .actions .history-join { color: #183a32; background: #ddf3e8; border-color: #b8dfca; }
+.history-cover .actions .history-join:is(:hover, :focus-visible) { color: #15332c; background: #bcdfce; border-color: #94c6ae; }
+.history-cover .actions button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .history-cover .actions .primary { background: #f9c8a5; border-color: #f9c8a5; color: #392337; }
 .history-cover > div { position: relative; max-width: 60%; }
 .studio-workspace .history { margin-block: 1.65rem 2.3rem; padding: clamp(1.05rem, 2.3vw, 2rem); }
@@ -227,6 +230,9 @@ dialog .primary { border-radius: .8rem; }
   .history-cover > div { max-width: 100%; }
   .history-cover p { max-width: 24ch; }
 }
+@media (max-width: 440px) {
+  .history-cover .actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+}
 @media (max-width: 540px) {
   .room .topin { gap: .5rem; }
   .room .room-brand-label { padding-left: .55rem; font-size: .82rem; }
@@ -241,12 +247,42 @@ dialog .primary { border-radius: .8rem; }
   .visit-duration { grid-column: 2; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hub-hero-copy, .history-cover > div { animation: studio-rise .5s ease-out both; }
+  .hub-hero-copy, .history-cover :is(h1, p) { animation: studio-rise .5s ease-out both; }
+  .hub-hero-copy h1 em { position: relative; display: inline-block; }
+  .hub-hero-copy h1 em::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -.04em;
+    height: .065em;
+    border-radius: 50%;
+    background: linear-gradient(90deg, #c597dd, #fac39d 55%, #a4d0b8);
+    transform: rotate(-2deg);
+    transform-origin: left;
+    animation: studio-underline .8s .24s cubic-bezier(.2,.7,.3,1) backwards;
+  }
+  .studio-workspace .hub-hero::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 45%;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(112deg, transparent 38%, #ffe6c626 50%, transparent 62%) 100% center / 310% 100%;
+    animation: studio-glint 1.7s .2s ease-in-out 2 both;
+  }
   .studio-art { animation: studio-unfold 1.15s cubic-bezier(.2,.7,.3,1) both; }
   .meeting-actions button { animation: studio-rise .45s backwards; }
   .meeting-actions button:nth-child(2) { animation-delay: .07s; }
   .meeting-actions button:nth-child(3) { animation-delay: .14s; }
   dialog[open] { animation: studio-rise .2s ease-out; }
+  .meeting-actions button > svg { transition: rotate .2s ease, scale .2s ease; }
+  .meeting-actions button:is(:hover, :focus-visible) > svg { rotate: -7deg; scale: 1.08; }
+  @supports (animation-timeline: view()) {
+    :is(.welcome-guide-grid article, .studio-workspace .cards .tool) {
+      animation: card-arrive 1s linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+  }
   .tool-action svg { transition: transform .18s ease-out; }
   @media (hover: hover) {
     .tool:hover, .meeting-actions button:hover { transform: translateY(-3px); box-shadow: 0 6px 16px -8px #35223c66; }
@@ -255,3 +291,7 @@ dialog .primary { border-radius: .8rem; }
 }
 @keyframes studio-rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 @keyframes studio-unfold { from { transform: scale(1.035) translateX(1%); } to { transform: none; } }
+
+@keyframes studio-underline { from { transform: rotate(-2deg) scaleX(0); } }
+@keyframes studio-glint { from { background-position-x: 100%; } to { background-position-x: 0%; } }
+@keyframes card-arrive { from { opacity: .82; translate: 0 12px; } to { opacity: 1; translate: 0 0; } }

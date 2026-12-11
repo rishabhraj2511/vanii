@@ -144,6 +144,25 @@
   .welcome-header .brand img { width: 1.6rem; height: 1.6rem; }
 }
 .welcome-typed { white-space: nowrap; }
+.welcome-wave {
+  position: absolute;
+  right: clamp(1rem, 3vw, 3rem);
+  bottom: clamp(1rem, 2vw, 2rem);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 14px;
+  border: 1px solid #ffefe247;
+  border-radius: 2rem;
+  background: #2c1b30de;
+  pointer-events: none;
+}
+.welcome-wave i { width: 3px; border-radius: 1rem; background: #f7c6a5; }
+.welcome-wave i:nth-child(-n + 4) { background: #d9b4ed; }
+.welcome-wave i:nth-child(n + 9) { background: #a8d6c0; }
+@media (max-width: 650px) {
+  .welcome-wave { right: .9rem; bottom: .9rem; scale: .8; transform-origin: right bottom; }
+}
 .welcome-hero { box-shadow: 0 18px 48px -31px #47243e75; }
 .welcome-hero::after {
   content: "";
@@ -161,6 +180,9 @@
 
 
 @media (prefers-reduced-motion: no-preference) {
+  .welcome-wave i { animation: welcome-pulse .85s ease-in-out 4 alternate both; }
+  .welcome-header .welcome-signin-link { transition: background-color .2s ease, box-shadow .2s ease; }
+  .welcome-header .welcome-signin-link:is(:hover, :focus-visible) { box-shadow: 0 0 0 4px #e4d4e8; }
   .welcome-hero::after { animation: welcome-line 1.4s cubic-bezier(.2,.65,.3,1) both; }
   .welcome-typed > span { animation: welcome-letter 1ms step-end backwards; }
   .welcome-photo { animation: welcome-photo-in 1.2s ease-out; }
@@ -175,6 +197,10 @@
   @media (hover: hover) {
     .welcome-guide-grid article:hover .welcome-guide-icon { transform: translateY(-3px) rotate(-5deg); }
   }
+}
+@keyframes welcome-pulse {
+  0%, 100% { transform: scaleY(1); }
+  45% { transform: scaleY(.35); }
 }
 @keyframes welcome-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes welcome-letter {

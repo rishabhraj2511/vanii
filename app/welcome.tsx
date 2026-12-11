@@ -43,6 +43,11 @@ export function Welcome({ invited, children }: { invited: boolean; children: Rea
         <section className="welcome-width welcome-hero" aria-labelledby="welcome-title">
           <img className="welcome-photo" src="./welcome-call.webp" width="1120" height="840"
             alt="A participant talking with a colleague on a video call." fetchPriority="high" />
+          <div className="welcome-wave" aria-hidden="true">
+            {[8, 14, 22, 12, 30, 38, 20, 31, 17, 26, 13, 8].map((height, index) => (
+              <i key={index} style={{ height, animationDelay: (index * 65) + "ms" }} />
+            ))}
+          </div>
           <div className="welcome-hero-copy">
             <p className="welcome-category"><AudioLines size={20} aria-hidden="true" /> Multilingual video meetings</p>
             <h1 id="welcome-title" aria-label={headline + " " + emphasis}>
