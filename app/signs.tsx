@@ -4,6 +4,7 @@ import dictionary from "./sign-dictionary.json";
 import { Message, signLanguages, speechText } from "./studio";
 
 const dictionaries: Record<string, Record<string, string>> = dictionary;
+const commonSigns: Record<string, string> = { hi: "hello", thanks: "thank you" };
 const cameraWords = "hello, yes, no, thank you, please, help, sorry, wait";
 
 type Clip = { word: string; url?: string };
@@ -13,7 +14,7 @@ function clipsFor(english: string, language: string): Clip[] {
   const clips: Clip[] = [];
   for (let i = 0; i < words.length; i++) {
     const pair = words[i] + " " + words[i + 1];
-    const word = signs[pair] ? (i++, pair) : words[i];
+    const word = signs[pair] ? (i++, pair) : (commonSigns[words[i]] ?? words[i]);
     clips.push({ word, url: signs[word] });
   }
   return clips;
@@ -41,7 +42,7 @@ export function SignStudio({ preferred }: { preferred: string }) {
     <SignVideo key={lang + word} clip={{ word, url: signs[word] }} />
   </div>;
 }
-type SignedLine = { name: string; clips: Clip[] };
+type SignedLine = { id: number; name: string; english: string };
 export function SignPlayback({ messages, language }: { messages: Message[]; language: string }) {
   const [queue, setQueue] = useState<SignedLine[]>([]);
   const [index, setIndex] = useState(0);
@@ -61,30 +62,31 @@ export function SignPlayback({ messages, language }: { messages: Message[]; lang
       if (seen.current.size > 500) seen.current.delete(seen.current.values().next().value!);
       const english = speechText(line.text, line.lang, "en").catch(() => "");
       chain.current = chain.current.then(async () => {
-        const clips = clipsFor(await english, language);
+        const phrase = await english;
         if (!active.current) return;
-        if (!clips.length) { setNote("Sign lookup unavailable for this phrase."); return; }
-        setQueue(prev => [...prev, { name: line.name, clips }]);
+        if (!phrase) { setNote("Sign lookup unavailable for this phrase."); return; }
+        setQueue(prev => [...prev, { id: line.id, name: line.name, english: phrase }]);
       });
     }
   }, [messages, language]);
   const current = queue[0];
+  const clips = current ? clipsFor(current.english, language) : [];
   const advance = () => {
     if (!current) return;
-    if (index + 1 < current.clips.length) setIndex(index + 1);
+    if (index + 1 < clips.length) setIndex(index + 1);
     else { setIndex(0); setQueue(prev => prev.slice(1)); }
   };
   // Keep uncovered words visible briefly between dictionary clips.
-  const clip = current?.clips[index];
+  const clip = clips[index];
   useEffect(() => {
     if (!clip || clip.url) return;
     const timer = setTimeout(advance, 700);
     return () => clearTimeout(timer);
-  }, [clip]);
+  }, [current?.id, index, clip?.url, language]);
   return <section className="sign-panel" aria-label="Live sign language">
     <strong>{signLanguages[language]} · Live dictionary signs</strong>
-    {current && clip ? <><small>{current.name} · {current.clips.map(c => c.word).join(" ")}</small>
-      {clip.url ? <SignVideo key={clip.url + ":" + index} clip={clip} done={advance} />
+    {current && clip ? <><small>{current.name} · {clips.map(c => c.word).join(" ")}</small>
+      {clip.url ? <SignVideo key={current.id + ":" + language + ":" + index} clip={clip} done={advance} />
         : <span>{clip.word} · No dictionary clip</span>}
       <button onClick={() => { setIndex(0); setQueue(prev => prev.slice(1)); }}>Skip phrase</button></>
       : <small>{note || "Signed words appear here when someone speaks or signs."}</small>}
