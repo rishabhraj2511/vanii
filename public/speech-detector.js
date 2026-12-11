@@ -14,12 +14,18 @@ let state = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]);
 let tail = new Float32Array(64), remainder = new Float32Array(0);
 let preRoll = [], clip = [], voiced = 0, quiet = 0, active = false, sequence = 0;
 let queue = Promise.resolve();
+let idleTimer, inputRevision = 0;
 
 function deliver(type) {
   const frames = type === "final" ? clip.slice(0, clip.length - Math.max(0, quiet - 3)) : clip;
   const samples = new Float32Array(frames.length * 512);
   frames.forEach((f, i) => samples.set(f, i * 512));
   self.postMessage({ type, samples, sequence }, [samples.buffer]);
+}
+
+function finishUtterance() {
+  if (active) deliver("final");
+  clip = []; preRoll = []; voiced = quiet = 0; active = false;
 }
 
 async function analyze(frame) {
@@ -47,8 +53,7 @@ async function analyze(frame) {
   if (active && (clip.length >= 30 && (clip.length - 30) % 40 === 0))
     deliver("partial");
   if (quiet < 14 && clip.length < 375) return;
-  if (active && voiced >= 8) deliver("final");
-  clip = []; preRoll = []; voiced = quiet = 0; active = false;
+  finishUtterance();
 }
 async function processFrame(block) {
   const samples = new Float32Array(remainder.length + block.length);
@@ -61,6 +66,25 @@ async function processFrame(block) {
   remainder = samples.slice(offset);
 }
 self.onmessage = ({ data }) => {
-  queue = queue.then(() => processFrame(data)).catch(() => self.postMessage({ type: "error" }));
+  const revision = ++inputRevision;
+  clearTimeout(idleTimer);
+  const onError = () => self.postMessage({ type: "error" });
+  queue = queue.then(() => processFrame(data)).catch(onError);
+  // Mobile audio tracks can pause without sending the trailing silence frames.
+  idleTimer = setTimeout(() => {
+    queue = queue.then(async () => {
+      if (revision !== inputRevision) return;
+      if (remainder.length && clip.length) {
+        const padded = new Float32Array(512);
+        padded.set(remainder);
+        await analyze(padded);
+      }
+      finishUtterance();
+      remainder = new Float32Array(0);
+      tail.fill(0);
+      state.dispose();
+      state = new ort.Tensor("float32", new Float32Array(256), [2, 1, 128]);
+    }).catch(onError);
+  }, 1000);
 };
 self.postMessage({ type: "ready" });

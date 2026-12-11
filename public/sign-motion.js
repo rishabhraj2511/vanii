@@ -35,7 +35,7 @@ function distance(frames, model, flip) {
   }
   return cost / frames.length;
 }
-export function matchSign(frames, models) {
+export function matchSign(frames, models, maxDistance = .44) {
   if (frames.length < 4 || frames.length > 40) return "";
   // Allow an extra lead-in or release frame around the isolated sign.
   const variants = [frames, frames.slice(1), frames.slice(0, -1)].map(sample);
@@ -46,5 +46,5 @@ export function matchSign(frames, models) {
     return { word, score };
   }).sort((a, b) => a.score - b.score);
   const [first, second] = scores;
-  return first && second && first.score < .44 && first.score < .84 * second.score ? first.word : "";
+  return first && second && first.score < maxDistance && first.score < .84 * second.score ? first.word : "";
 }

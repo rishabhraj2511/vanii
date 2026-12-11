@@ -34,12 +34,16 @@ export function captureSpeech(
         const segment = queue.shift()!;
         const revision = segment.samples.length;
         const partial = segment.type === "partial";
-        const quickHindi = partial && hint === "hi";
-        let line = quickHindi ? await hindi.result({ samples: segment.samples }) : await asr.result({
-          type: "transcribe", samples: segment.samples, lang: hint,
-        });
-        if (line.useHindi && !stopped && !failed) {
-          line = await hindi.result({ samples: segment.samples }, [segment.samples.buffer]);
+        // Read the complete Hindi clip with the same recognizer that produced the interim.
+        // A short greeting often has too little audio for multilingual language detection.
+        const hindiLine = hint === "hi" ? await hindi.result({ samples: segment.samples }) : undefined;
+        if (stopped || failed) break;
+        let line = hindiLine;
+        if (!line || line.lang !== "hi" || !/\p{Script=Devanagari}/u.test(line.text)) {
+          line = await asr.result({ type: "transcribe", samples: segment.samples, lang: hint });
+          if (line.useHindi && !stopped && !failed) {
+            line = hindiLine ?? await hindi.result({ samples: segment.samples });
+          }
         }
         if (stopped || failed || !line.lang || !line.text) continue;
         transcript({ text: line.text, language: line.lang, utterance: captureId + ":" + segment.sequence, partial, revision });
@@ -73,9 +77,8 @@ export function captureSpeech(
       void drain();
     };
     status("Preparing speech recognition on this device…");
-    const preparation = [asr.run({ type: "prepare", lang: hint })];
-    if (hint === "hi") preparation.push(hindi.run({ type: "prepare" }));
-    void Promise.all(preparation).then(() => {
+    const preparation = hint === "hi" ? hindi.run({ type: "prepare" }) : asr.run({ type: "prepare", lang: hint });
+    void preparation.then(() => {
       if (stopped || failed) return;
       ready = true;
       if (detecting) status("Automatic captions on");
