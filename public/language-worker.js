@@ -88,6 +88,13 @@ async function transcribe(pipe, samples, hint) {
 }
 let queue = Promise.resolve();
 self.onmessage = ({ data, ports: [port] }) => {
+  // A speculative download must not block another language on the request queue.
+  if (data.type === "warm") {
+    model("translation", "opus-mt-" + data.from + "-" + data.to)
+      .then(() => port.postMessage({ text: "" }), () => port.postMessage({ error: "Download failed" }))
+      .finally(() => port.close());
+    return;
+  }
   queue = queue.then(async () => {
     try {
       if (data.type === "translate") {

@@ -32,6 +32,7 @@ import {
   Session,
   speechText,
   closeLanguageModels,
+  prepareMeetingTranslation,
   speak,
   unlockAudio,
   cancelSpeech,
@@ -150,6 +151,9 @@ export function Room({
   const [lastVoice, setLastVoice] = useState<{ text: string; language: string } | null>(null);
   const [live, setLive] = useState<Message[]>([]);
   const captionText = useCaptions(messages, p.captionLanguage, live);
+  useEffect(() => {
+    if (members.length > 1) prepareMeetingTranslation(p);
+  }, [members.length, p]);
   const voiceQueue = useRef(Promise.resolve());
   const expire = useCallback((id: number) => setLive(prev => prev.filter(line => line.id !== id)), []);
   const [waiting, setWaiting] = useState(false);

@@ -1,11 +1,11 @@
-import { handFrame, matchSign, sample } from './sign-motion.js';
+import { handFrame, matchExample, matchSign } from './sign-motion.js';
 import { createHandDetector } from './sign-hand-detector.js';
 
 export async function readSigns(video, language, onSign, onReady, signal, training) {
   async function vocabulary(filename) {
     const response = await fetch(new URL(filename, import.meta.url), { signal });
     if (!response.ok) throw Error('Sign vocabulary unavailable');
-    return (await response.json())[language];
+    return response.json();
   }
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
@@ -21,12 +21,19 @@ export async function readSigns(video, language, onSign, onReady, signal, traini
   try {
     if (signal.aborted) return;
     const cpu = detector.profile === 'cpu';
-    const words = await vocabulary(cpu ? './sign-cpu-templates.json' : './sign-templates.json');
-    if (!words) throw Error('Unknown sign language');
-    const references = Object.fromEntries(Object.entries(words).map(([word, ref]) => [word, cpu ? ref : [ref]]));
-    const models = { ...references };
+    const [base, extra] = await Promise.all([
+      vocabulary(cpu ? './sign-cpu-templates.json' : './sign-templates.json'),
+      vocabulary('./signs/' + language.toLowerCase() + '.json').catch(() => ({})),
+    ]);
+    if (!base[language]) throw Error('Unknown sign language');
+    const original = Object.fromEntries(Object.entries(base[language]).map(([word, ref]) => [word, cpu ? ref : [ref]]));
+    const builtIn = { ...original };
+    for (const [word, examples] of Object.entries(extra)) {
+      builtIn[word] = [...(original[word] || []), ...examples];
+    }
+    const learned = new Map();
     if (signal.aborted) return;
-    onReady(Object.keys(models));
+    onReady(Object.keys(builtIn));
     while (!signal.aborted) {
       const start = performance.now();
       if (video.readyState >= 2 && video.videoWidth && video.videoHeight && lastTime !== video.currentTime) {
@@ -44,11 +51,9 @@ export async function readSigns(video, language, onSign, onReady, signal, traini
           const elapsed = performance.now() - request.start;
           if (elapsed >= 0 && elapsed < 2400) exampleFrames.push(frame);
           if (elapsed >= 2400) {
-            const first = exampleFrames.findIndex(raised);
-            const last = exampleFrames.findLastIndex(raised);
-            const active = exampleFrames.slice(first, last + 1);
-            const enough = active.filter(f => f.length).length >= 5;
-            if (enough) models[request.word] = [...(references[request.word] || []), sample(active)];
+            const active = exampleFrames.filter(raised);
+            const enough = active.length >= 5;
+            if (enough) learned.set(request.word, active);
             request.done(enough);
             training.current = null; exampleFrames = []; history.length = 0;
             gaps = 0; overflow = true;
@@ -61,7 +66,7 @@ export async function readSigns(video, language, onSign, onReady, signal, traini
           if (history.length < 40) history.push(frame);
           else overflow = true;
         } else if (++gaps >= 3) {
-          const word = overflow ? "" : matchSign(history, models, cpu ? .35 : .44);
+          const word = overflow ? "" : matchExample(history, learned) || matchSign(history, builtIn, cpu ? .35 : .44);
           if (word) onSign(word);
           history.length = 0; overflow = false;
         }

@@ -15,9 +15,14 @@ let tail = new Float32Array(64), remainder = new Float32Array(0);
 let preRoll = [], clip = [], voiced = 0, quiet = 0, active = false, sequence = 0;
 let queue = Promise.resolve();
 let idleTimer, inputRevision = 0;
+let shortClauses = false;
+let speechPower = 0, softFrames = 0;
 
 function deliver(type) {
-  const frames = type === "final" ? clip.slice(0, clip.length - Math.max(0, quiet - 3)) : clip;
+  // Voice detection can stay active briefly after the mic goes silent.
+  // Keep a small release so the recognizer sees the end of the last word.
+  const trim = shortClauses ? Math.max(quiet - 2, softFrames - 1) : quiet - 3;
+  const frames = type === "final" && trim > 0 ? clip.slice(0, -trim) : clip;
   const samples = new Float32Array(frames.length * 512);
   frames.forEach((f, i) => samples.set(f, i * 512));
   self.postMessage({ type, samples, sequence }, [samples.buffer]);
@@ -26,6 +31,7 @@ function deliver(type) {
 function finishUtterance() {
   if (active) deliver("final");
   clip = []; preRoll = []; voiced = quiet = 0; active = false;
+  speechPower = softFrames = 0;
 }
 
 async function analyze(frame) {
@@ -48,11 +54,21 @@ async function analyze(frame) {
   else if (probability < 0.36) quiet++;
   else quiet = 0;
   if (!active && voiced >= 7) { active = true; self.postMessage({ type: "start", sequence }); }
-  // Keep clauses together for translation. While a person is still speaking,
-  // send the growing line to readers without voicing it twice.
-  if (active && (clip.length >= 30 && (clip.length - 30) % 40 === 0))
-    deliver("partial");
-  if (quiet < 14 && clip.length < 375) return;
+  // The fast recognizer can keep up with frequent revisions. Translate complete
+  // clauses at a breath instead of waiting for a long monologue to end.
+  const revisionDue = shortClauses
+    ? clip.length >= 45 && (clip.length - 45) % 26 === 0 && quiet < 4
+    : clip.length > 30 && (clip.length - 30) % 40 === 0;
+  if (active && (clip.length === 30 || revisionDue)) deliver("partial");
+
+  if (shortClauses) {
+    let power = 0;
+    for (const value of frame) power += value * value;
+    speechPower = Math.max(power, speechPower * .94);
+    softFrames = power < speechPower * .0015 ? softFrames + 1 : 0;
+    const pause = clip.length >= 80 && (quiet >= 7 || softFrames >= 4);
+    if (quiet < 12 && softFrames < 10 && !pause && clip.length < 375) return;
+  } else if (quiet < 14 && clip.length < 375) return;
   finishUtterance();
 }
 async function processFrame(block) {
@@ -66,6 +82,7 @@ async function processFrame(block) {
   remainder = samples.slice(offset);
 }
 self.onmessage = ({ data }) => {
+  if (data.type === "shortClauses") { shortClauses = true; return; }
   const revision = ++inputRevision;
   clearTimeout(idleTimer);
   const onError = () => self.postMessage({ type: "error" });
