@@ -36,9 +36,13 @@ function distance(frames, model, flip) {
   return cost / frames.length;
 }
 export function matchSign(frames, models, maxDistance = .44) {
-  if (frames.length < 4 || frames.length > 40) return "";
+  if (frames.length < 3 || frames.length > 40) return "";
+  // A quick sign can occupy just three frames on a slower camera. Require
+  // a closer match and compare all three poses in that case.
+  const short = frames.length === 3;
+  if (short) maxDistance = Math.min(maxDistance, .2);
   // Allow an extra lead-in or release frame around the isolated sign.
-  const variants = [frames, frames.slice(1), frames.slice(0, -1)].map(sample);
+  const variants = short ? [sample(frames)] : [frames, frames.slice(1), frames.slice(0, -1)].map(sample);
   const scores = Object.entries(models).map(([word, examples]) => {
     let score = Infinity;
     for (const ref of examples) for (const sequence of variants)
@@ -47,4 +51,45 @@ export function matchSign(frames, models, maxDistance = .44) {
   }).sort((a, b) => a.score - b.score);
   const [first, second] = scores;
   return first && second && first.score < maxDistance && first.score < .84 * second.score ? first.word : "";
+}
+
+// Examples taught during a call come from the same signer and camera. Align
+// their movement in time, allowing for a dropped frame or a change of pace.
+function exampleDistance(frames, example) {
+  const cost = (a, b) => {
+    let shape = 0;
+    for (let j = 2; j < a.length; j++) shape += Math.min(2, Math.abs(a[j] - b[j]));
+    return shape / (a.length - 2) + .65 * Math.hypot(a[0] - b[0], a[1] - b[1]);
+  };
+  const pose = (a, b) => {
+    if (a.length === 1 && b.length === 1) return cost(a[0], b[0]);
+    // The tracker can swap the order of two hands at the same height.
+    if (a.length === 1) return .16 + Math.min(cost(a[0], b[0]), cost(a[0], b[1]));
+    if (b.length === 1) return .16 + Math.min(cost(a[0], b[0]), cost(a[1], b[0]));
+    return .5 * Math.min(cost(a[0], b[0]) + cost(a[1], b[1]), cost(a[0], b[1]) + cost(a[1], b[0]));
+  };
+  const row = new Float32Array(example.length + 1).fill(Infinity);
+  row[0] = 0;
+  for (const frame of frames) {
+    let diagonal = row[0];
+    row[0] = Infinity;
+    for (let i = 1; i <= example.length; i++) {
+      const above = row[i];
+      row[i] = pose(frame, example[i - 1]) + Math.min(diagonal, .04 + Math.min(above, row[i - 1]));
+      diagonal = above;
+    }
+  }
+  return row[example.length] / Math.max(frames.length, example.length);
+}
+
+export function matchExample(frames, examples) {
+  if (frames.length < 4 || frames.length > 40) return "";
+  let best = Infinity, next = Infinity, word = "";
+  for (const [label, example] of examples) {
+    if (frames.length < example.length / 2 || frames.length > example.length * 2) continue;
+    const score = exampleDistance(frames, example);
+    if (score < best) { next = best; best = score; word = label; }
+    else if (score < next) next = score;
+  }
+  return best < .3 && best < .8 * next ? word : "";
 }

@@ -182,23 +182,76 @@ export async function translate(text: string, from: string, to: string) {
   } finally { clearTimeout(timeout); }
 }
 const languageWorker = new LanguageWorker();
-const pendingTranslations = new Map<string, Promise<string>>();
+const speechTranslations = new Map<string, Promise<string>>();
+const warmedPairs = new Set<string>();
 
-// Chat keeps its existing lightweight translation. Speech also loads a local
-// model when an installed browser translator cannot handle the language pair.
+// Start loading the likely voice direction while people are joining. Other
+// directions stay on demand, especially on metered connections.
+export function prepareMeetingTranslation(p: Prefs) {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
+  const target = p.listener === "original" ? p.captionLanguage : p.listener;
+  if (target !== "hi" && target !== "en") return;
+  if (![p.speaker, p.captionLanguage, p.listener].includes("hi")) return;
+  const source = target === "hi" ? "en" : "hi";
+  const key = source + ":" + target;
+  if (models.has(key) || warmedPairs.has(key)) return;
+  warmedPairs.add(key);
+  void languageWorker.run({ type: "warm", from: source, to: target }).catch(() => warmedPairs.delete(key));
+}
+
+// Single signs and short exchanges can be translated locally even while a
+// larger sentence model is starting. Only match whole words and expressions.
+const signWords: Record<string, string> = {
+  help: "मदद", again: "फिर से", understand: "समझना", morning: "सुबह",
+  tomorrow: "कल", today: "आज", meet: "मिलना", meeting: "बैठक", time: "समय",
+  question: "सवाल", repeat: "दोहराएँ", slow: "धीरे", see: "देखना", later: "बाद में",
+  hear: "सुनना", name: "नाम", work: "काम", finish: "समाप्त", friend: "दोस्त",
+  good: "अच्छा", ten: "दस", country: "देश", ask: "पूछना", speak: "बोलना",
+  learn: "सीखना", wait: "इंतज़ार कीजिए", stop: "रुकिए", ready: "तैयार",
+  start: "शुरू करें", water: "पानी", thanks: "धन्यवाद", hi: "नमस्ते",
+};
+const greetings = phrases.slice(0, 8).concat([["Thanks", "धन्यवाद"], ["Hi", "नमस्ते"]]);
+
+function quickSpeech(text: string, from: string, to: string) {
+  if (!((from === "en" && to === "hi") || (from === "hi" && to === "en"))) return "";
+  const source = from === "en" ? 0 : 1;
+  let rest = normalize(text).replace(/\s+/g, " ").trim();
+  if (from === "en" && Object.hasOwn(signWords, rest)) return signWords[rest];
+  const output: string[] = [];
+  while (rest) {
+    const pair = greetings.find(item => (rest + " ").startsWith(normalize(item[source]) + " "));
+    if (!pair) return "";
+    output.push(pair[1 - source]);
+    rest = rest.slice(normalize(pair[source]).length).trimStart();
+  }
+  return output.join(", ");
+}
+
 export function speechText(text: string, from: string, to: string) {
   if (from === to) return Promise.resolve(text);
+  const quick = quickSpeech(text, from, to);
+  if (quick) return Promise.resolve(quick);
   const key = JSON.stringify([text, from, to]);
-  let result = pendingTranslations.get(key);
-  if (!result) {
-    result = translate(text, from, to).then(value =>
-      value || languageWorker.run({ type: "translate", text, from, to })
-    ).finally(() => pendingTranslations.delete(key));
-    pendingTranslations.set(key, result);
-  }
+  const cached = speechTranslations.get(key);
+  if (cached) return cached;
+
+  // Share a result across live captions, final captions, voice and sign playback.
+  const result = translate(text, from, to).then(value =>
+    value || languageWorker.run({ type: "translate", text, from, to })
+  ).catch(error => {
+    if (speechTranslations.get(key) === result) speechTranslations.delete(key);
+    throw error;
+  });
+  speechTranslations.set(key, result);
+  if (speechTranslations.size > 128) speechTranslations.delete(speechTranslations.keys().next().value!);
   return result;
 }
-export function closeLanguageModels() { languageWorker.close(); }
+export function closeLanguageModels() {
+  languageWorker.close();
+  speechTranslations.clear();
+  warmedPairs.clear();
+}
 export { speak, unlockAudio, cancelSpeech } from "./voice";
 export function parseCode(value: string) {
   let s = value.trim();
